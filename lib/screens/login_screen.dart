@@ -1,0 +1,653 @@
+import 'package:flutter/material.dart';
+
+import '../api/api_client.dart';
+import '../api/session_manager.dart';
+import '../theme/wahana_colors.dart';
+import '../widgets/dots_loading_view.dart';
+import '../widgets/login_background_view.dart';
+import '../widgets/neu_box.dart';
+import '../widgets/slime_view.dart';
+import '../widgets/wahana_icons.dart';
+import 'dashboard_screen.dart';
+
+/// Port 1:1 dari LoginActivity.java & activity_login.xml:
+/// - Background kontur hidup + maskot Slime maroon interaktif
+/// - Mata Slime selalu melirik titik sentuh layar & posisi kursor teks Email/Password
+/// - Toggle lihat/sembunyikan password (Slime mengintip sebelah mata)
+/// - Animasi goyang (shake) saat error & selebrasi confetti saat login sukses ke VPS.
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
+  static const int _successCelebrationMs = 1300;
+  static final RegExp _emailRegex = RegExp(
+    r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$',
+  );
+
+  final LoginBackgroundController _bgController = LoginBackgroundController();
+  final SlimeController _slimeController = SlimeController();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final FocusNode _emailFocus = FocusNode();
+  final FocusNode _passwordFocus = FocusNode();
+
+  final GlobalKey _emailFieldKey = GlobalKey();
+  final GlobalKey _passwordFieldKey = GlobalKey();
+  final Stopwatch _typingClock = Stopwatch()..start();
+
+  late final AnimationController _shakeController;
+  late final Animation<double> _shakeAnimation;
+  bool _shakeEmailBox = false;
+  bool _shakePasswordBox = false;
+
+  bool _passwordVisible = false;
+  bool _isSubmitting = false;
+  String _errorMessage = '';
+
+  @override
+  void initState() {
+    super.initState();
+
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+    _shakeAnimation = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: -12.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -12.0, end: 12.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 12.0, end: -9.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -9.0, end: 9.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 9.0, end: -4.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -4.0, end: 4.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 4.0, end: 0.0), weight: 1),
+    ]).animate(_shakeController);
+
+    _emailFocus.addListener(_onFocusChanged);
+    _passwordFocus.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (_isSubmitting) return;
+    _syncSlimeToFocus();
+    if (_emailFocus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _lookAtTextFieldCursor(_emailFieldKey, _emailController, false);
+      });
+    } else if (_passwordFocus.hasFocus && _passwordVisible) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _lookAtTextFieldCursor(_passwordFieldKey, _passwordController, false);
+      });
+    }
+  }
+
+  void _syncSlimeToFocus() {
+    if (_emailFocus.hasFocus) {
+      _slimeController.setBaseMode(SlimeMode.user);
+      _slimeController.setMode(SlimeMode.user);
+    } else if (_passwordFocus.hasFocus) {
+      _slimeController.setBaseMode(SlimeMode.pass);
+      _slimeController.setMode(SlimeMode.pass);
+      _slimeController.setPeek(_passwordVisible);
+    } else {
+      _slimeController.setBaseMode(SlimeMode.idle);
+      _slimeController.setMode(SlimeMode.idle);
+    }
+  }
+
+  void _lookAtTextFieldCursor(
+    GlobalKey fieldKey,
+    TextEditingController textController,
+    bool obscured,
+  ) {
+    if (!mounted || obscured) return;
+    final RenderBox? rb =
+        fieldKey.currentContext?.findRenderObject() as RenderBox?;
+    if (rb == null || !rb.hasSize || !rb.attached) return;
+
+    final Offset topLeft = rb.localToGlobal(Offset.zero);
+    final String text = textController.text;
+    final int selOffset = textController.selection.isValid
+        ? textController.selection.extentOffset.clamp(0, text.length)
+        : text.length;
+
+    final TextPainter tp = TextPainter(
+      text: TextSpan(
+        text: text.substring(0, selOffset),
+        style: const TextStyle(fontSize: 14.0),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+
+    final double caretX =
+        (topLeft.dx + tp.width.clamp(0.0, rb.size.width)).toDouble();
+    final double caretY = topLeft.dy + rb.size.height * 0.5;
+    _slimeController.lookAtGlobal(Offset(caretX, caretY));
+  }
+
+  void _clearFocusOutside() {
+    if (_isSubmitting) return;
+    if (_emailFocus.hasFocus || _passwordFocus.hasFocus) {
+      FocusScope.of(context).unfocus();
+      _syncSlimeToFocus();
+    }
+  }
+
+  void _togglePasswordVisibility() {
+    if (_isSubmitting) return;
+    setState(() {
+      _passwordVisible = !_passwordVisible;
+    });
+    _slimeController.setPeek(_passwordVisible);
+    if (_passwordVisible && _passwordFocus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _lookAtTextFieldCursor(_passwordFieldKey, _passwordController, false);
+      });
+    }
+  }
+
+  void _clearInlineError() {
+    if (_errorMessage.isNotEmpty) {
+      setState(() => _errorMessage = '');
+    }
+  }
+
+  void _triggerError({
+    required String message,
+    required bool isEmailField,
+  }) {
+    setState(() {
+      _errorMessage = message;
+      _shakeEmailBox = isEmailField;
+      _shakePasswordBox = !isEmailField;
+    });
+
+    if (isEmailField) {
+      _emailFocus.requestFocus();
+    } else {
+      _passwordFocus.requestFocus();
+    }
+
+    _syncSlimeToFocus();
+    _slimeController.setMode(SlimeMode.error);
+    _bgController.pulse();
+
+    final bool disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!disableAnimations) {
+      _shakeController.forward(from: 0.0);
+    }
+  }
+
+  Future<void> _attemptLogin() async {
+    if (_isSubmitting) return;
+
+    final String email = _emailController.text.trim();
+    final String password = _passwordController.text;
+
+    if (email.isEmpty) {
+      _triggerError(message: WahanaStrings.errorUser, isEmailField: true);
+      return;
+    }
+
+    if (!_emailRegex.hasMatch(email)) {
+      _triggerError(
+        message: WahanaStrings.errorEmailFormat,
+        isEmailField: true,
+      );
+      return;
+    }
+
+    if (password.isEmpty) {
+      _triggerError(message: WahanaStrings.errorPin, isEmailField: false);
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _errorMessage = '';
+      _isSubmitting = true;
+    });
+
+    try {
+      final result = await ApiClient.login(
+        email: email,
+        password: password,
+      );
+      if (!mounted) return;
+
+      await SessionManager.saveLoginSession(result.token, result.profile);
+      if (!mounted) return;
+
+      setState(() {
+        // Kembalikan teks "Masuk" sambil memutar selebrasi Slime persis versi Native
+      });
+      _slimeController.setMode(SlimeMode.success);
+      _bgController.pulse();
+
+      final bool disableAnimations =
+          MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      final int delayMs = disableAnimations ? 200 : _successCelebrationMs;
+
+      await Future<void>.delayed(Duration(milliseconds: delayMs));
+      if (!mounted) return;
+
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 300),
+          pageBuilder: (_, __, ___) => const DashboardScreen(),
+          transitionsBuilder: (_, animation, __, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
+        ),
+      );
+    } on ApiFailure catch (err) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _triggerError(
+        message: err.message,
+        isEmailField: err.field.toLowerCase() == 'email',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _triggerError(
+        message: 'Terjadi kesalahan: $e',
+        isEmailField: true,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    _bgController.dispose();
+    _slimeController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _emailFocus.dispose();
+    _passwordFocus.dispose();
+    _typingClock.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool showDotsLoading =
+        _isSubmitting && _slimeController.mode != SlimeMode.success;
+
+    return Scaffold(
+      backgroundColor: WahanaColors.bg,
+      resizeToAvoidBottomInset: true,
+      body: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (ev) {
+          if (!_isSubmitting) _slimeController.lookAtGlobal(ev.position);
+        },
+        onPointerMove: (ev) {
+          if (!_isSubmitting) _slimeController.lookAtGlobal(ev.position);
+        },
+        onPointerHover: (ev) {
+          if (!_isSubmitting) _slimeController.lookAtGlobal(ev.position);
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            LoginBackgroundView(controller: _bgController),
+            SafeArea(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _clearFocusOutside,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: constraints.maxHeight,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20.0),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(maxWidth: 400.0),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  // Lencana merek ringkas WAHANA POS
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: const [
+                                      WahanaIcon(
+                                        WahanaIconType.logo,
+                                        size: 18.0,
+                                        color: WahanaColors.maroon,
+                                      ),
+                                      SizedBox(width: 6.0),
+                                      Text(
+                                        WahanaStrings.appName,
+                                        style: TextStyle(
+                                          fontSize: 12.0,
+                                          fontWeight: FontWeight.w500,
+                                          letterSpacing: 12.0 * 0.08,
+                                          color: WahanaColors.maroon,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2.0),
+
+                                  // Maskot Slime interaktif
+                                  SlimeView(controller: _slimeController),
+
+                                  const SizedBox(height: 2.0),
+                                  const Text(
+                                    WahanaStrings.loginTitle,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 22.0,
+                                      fontWeight: FontWeight.w500,
+                                      color: WahanaColors.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4.0),
+                                  const Text(
+                                    WahanaStrings.loginSub,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 12.0,
+                                      color: WahanaColors.textSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16.0),
+
+                                  // Input Email (inset, tinggi 50 dp)
+                                  AnimatedBuilder(
+                                    animation: _shakeAnimation,
+                                    builder: (context, child) {
+                                      return Transform.translate(
+                                        offset: Offset(
+                                          _shakeEmailBox
+                                              ? _shakeAnimation.value
+                                              : 0.0,
+                                          0.0,
+                                        ),
+                                        child: child,
+                                      );
+                                    },
+                                    child: NeuBox(
+                                      style: NeuStyle.inset,
+                                      radius: 16.0,
+                                      height: 50.0,
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 10.0,
+                                        vertical: 6.0,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18.0,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const WahanaIcon(
+                                            WahanaIconType.user,
+                                            size: 20.0,
+                                            color: WahanaColors.maroon,
+                                          ),
+                                          const SizedBox(width: 12.0),
+                                          Expanded(
+                                            child: TextField(
+                                              key: _emailFieldKey,
+                                              controller: _emailController,
+                                              focusNode: _emailFocus,
+                                              enabled: !_isSubmitting,
+                                              keyboardType:
+                                                  TextInputType.emailAddress,
+                                              textInputAction:
+                                                  TextInputAction.next,
+                                              autocorrect: false,
+                                              style: const TextStyle(
+                                                fontSize: 14.0,
+                                                color: WahanaColors.ink,
+                                              ),
+                                              decoration: const InputDecoration(
+                                                isDense: true,
+                                                border: InputBorder.none,
+                                                hintText:
+                                                    WahanaStrings.hintUser,
+                                                hintStyle: TextStyle(
+                                                  fontSize: 14.0,
+                                                  color: WahanaColors
+                                                      .textSecondary,
+                                                ),
+                                              ),
+                                              onTap: () {
+                                                if (!_isSubmitting) {
+                                                  WidgetsBinding.instance
+                                                      .addPostFrameCallback(
+                                                    (_) =>
+                                                        _lookAtTextFieldCursor(
+                                                      _emailFieldKey,
+                                                      _emailController,
+                                                      false,
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              onChanged: (_) {
+                                                _clearInlineError();
+                                                if (_isSubmitting) return;
+                                                if (_emailFocus.hasFocus) {
+                                                  _slimeController.setBaseMode(
+                                                    SlimeMode.user,
+                                                  );
+                                                  _slimeController.setMode(
+                                                    SlimeMode.user,
+                                                  );
+                                                  _slimeController.markTyping(
+                                                    _typingClock
+                                                            .elapsedMicroseconds /
+                                                        1000000.0,
+                                                  );
+                                                  WidgetsBinding.instance
+                                                      .addPostFrameCallback(
+                                                    (_) =>
+                                                        _lookAtTextFieldCursor(
+                                                      _emailFieldKey,
+                                                      _emailController,
+                                                      false,
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              onSubmitted: (_) {
+                                                _passwordFocus.requestFocus();
+                                              },
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Input Password (inset, tinggi 50 dp + toggle mata)
+                                  AnimatedBuilder(
+                                    animation: _shakeAnimation,
+                                    builder: (context, child) {
+                                      return Transform.translate(
+                                        offset: Offset(
+                                          _shakePasswordBox
+                                              ? _shakeAnimation.value
+                                              : 0.0,
+                                          0.0,
+                                        ),
+                                        child: child,
+                                      );
+                                    },
+                                    child: NeuBox(
+                                      style: NeuStyle.inset,
+                                      radius: 16.0,
+                                      height: 50.0,
+                                      margin: const EdgeInsets.symmetric(
+                                        horizontal: 10.0,
+                                        vertical: 6.0,
+                                      ),
+                                      padding: const EdgeInsets.only(
+                                        left: 18.0,
+                                        right: 4.0,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const WahanaIcon(
+                                            WahanaIconType.lock,
+                                            size: 20.0,
+                                            color: WahanaColors.maroon,
+                                          ),
+                                          const SizedBox(width: 12.0),
+                                          Expanded(
+                                            child: TextField(
+                                              key: _passwordFieldKey,
+                                              controller: _passwordController,
+                                              focusNode: _passwordFocus,
+                                              enabled: !_isSubmitting,
+                                              obscureText: !_passwordVisible,
+                                              textInputAction:
+                                                  TextInputAction.done,
+                                              autocorrect: false,
+                                              enableSuggestions: false,
+                                              style: const TextStyle(
+                                                fontSize: 14.0,
+                                                color: WahanaColors.ink,
+                                              ),
+                                              decoration: const InputDecoration(
+                                                isDense: true,
+                                                border: InputBorder.none,
+                                                hintText: WahanaStrings.hintPin,
+                                                hintStyle: TextStyle(
+                                                  fontSize: 14.0,
+                                                  color: WahanaColors
+                                                      .textSecondary,
+                                                ),
+                                              ),
+                                              onChanged: (_) {
+                                                _clearInlineError();
+                                                if (_isSubmitting) return;
+                                                if (_passwordFocus.hasFocus) {
+                                                  _slimeController.setBaseMode(
+                                                    SlimeMode.pass,
+                                                  );
+                                                  _slimeController.setMode(
+                                                    SlimeMode.pass,
+                                                  );
+                                                  if (_passwordVisible) {
+                                                    WidgetsBinding.instance
+                                                        .addPostFrameCallback(
+                                                      (_) =>
+                                                          _lookAtTextFieldCursor(
+                                                        _passwordFieldKey,
+                                                        _passwordController,
+                                                        false,
+                                                      ),
+                                                    );
+                                                  }
+                                                }
+                                              },
+                                              onSubmitted: (_) =>
+                                                  _attemptLogin(),
+                                            ),
+                                          ),
+                                          Semantics(
+                                            button: true,
+                                            label: WahanaStrings.showPin,
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(24.0),
+                                              onTap: _isSubmitting
+                                                  ? null
+                                                  : _togglePasswordVisibility,
+                                              child: SizedBox(
+                                                width: 48.0,
+                                                height: 48.0,
+                                                child: Center(
+                                                  child: WahanaIcon(
+                                                    _passwordVisible
+                                                        ? WahanaIconType.eyeOff
+                                                        : WahanaIconType.eye,
+                                                    size: 20.0,
+                                                    color: WahanaColors.ink,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Pesan error inline (min height 18 dp agar layout stabil)
+                                  Container(
+                                    width: double.infinity,
+                                    constraints: const BoxConstraints(
+                                      minHeight: 18.0,
+                                    ),
+                                    margin: const EdgeInsets.only(
+                                      left: 26.0,
+                                      right: 26.0,
+                                      bottom: 2.0,
+                                    ),
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      _errorMessage,
+                                      style: const TextStyle(
+                                        fontSize: 12.0,
+                                        color: WahanaColors.maroon,
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Tombol Masuk (50 dp permukaan + 11 dp gutter = 72 dp total)
+                                  NeuBox(
+                                    style: NeuStyle.accent,
+                                    radius: 16.0,
+                                    height: 72.0,
+                                    width: double.infinity,
+                                    interactive: true,
+                                    enabled: !_isSubmitting,
+                                    alignment: Alignment.center,
+                                    onTap: _attemptLogin,
+                                    child: showDotsLoading
+                                        ? const DotsLoadingView(
+                                            color: WahanaColors.white,
+                                          )
+                                        : const Text(
+                                            WahanaStrings.btnLogin,
+                                            style: TextStyle(
+                                              fontSize: 15.0,
+                                              fontWeight: FontWeight.w500,
+                                              color: WahanaColors.white,
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
