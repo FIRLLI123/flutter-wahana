@@ -19,6 +19,7 @@ class SlimeController extends ChangeNotifier {
   double _lastTypeTimeS = -100.0;
   int _pokeSignal = 0;
   int _modeChangeSignal = 0;
+  int _typingPulseSignal = 0;
 
   SlimeMode get mode => _mode;
   SlimeMode get baseMode => _baseMode;
@@ -28,6 +29,7 @@ class SlimeController extends ChangeNotifier {
   double get lastTypeTimeS => _lastTypeTimeS;
   int get pokeSignal => _pokeSignal;
   int get modeChangeSignal => _modeChangeSignal;
+  int get typingPulseSignal => _typingPulseSignal;
 
   void setMode(SlimeMode newMode) {
     if (_mode == newMode) return;
@@ -48,6 +50,8 @@ class SlimeController extends ChangeNotifier {
 
   void markTyping(double nowSeconds) {
     _lastTypeTimeS = nowSeconds;
+    _typingPulseSignal++;
+    notifyListeners();
   }
 
   void poke() {
@@ -128,6 +132,7 @@ class _SlimeViewState extends State<SlimeView>
 
   int _handledModeSignal = 0;
   int _handledPokeSignal = 0;
+  int _handledTypingSignal = 0;
 
   final List<double> _px = List<double>.filled(_maxP, 0.0);
   final List<double> _py = List<double>.filled(_maxP, 0.0);
@@ -159,6 +164,13 @@ class _SlimeViewState extends State<SlimeView>
     if (_handledPokeSignal != widget.controller.pokeSignal) {
       _handledPokeSignal = widget.controller.pokeSignal;
       _sv -= 3.0;
+    }
+    if (_handledTypingSignal != widget.controller.typingPulseSignal) {
+      _handledTypingSignal = widget.controller.typingPulseSignal;
+      // Denyut kecil antusias ("kepo") setiap huruf diketik di kolom Email
+      if (widget.controller.mode == SlimeMode.user) {
+        _sv = (_sv + 1.15).clamp(-6.0, 5.0);
+      }
     }
     if (_handledModeSignal != widget.controller.modeChangeSignal) {
       _handledModeSignal = widget.controller.modeChangeSignal;
@@ -294,7 +306,8 @@ class _SlimeViewState extends State<SlimeView>
         ty = ((target.dy - eyeSy) / 120.0).clamp(-1.0, 1.0);
       }
     } else if (mode == SlimeMode.user) {
-      ty = 0.6;
+      tx = -0.55;
+      ty = 0.85;
     } else if (mode == SlimeMode.pass) {
       ty = 0.3;
     } else if (mode == SlimeMode.success) {
@@ -314,11 +327,12 @@ class _SlimeViewState extends State<SlimeView>
     _peekV += (peekTarget - _peekV) * (1.0 - math.exp(-dt * 10.0));
 
     final bool typingUser = mode == SlimeMode.user &&
-        (nowS - widget.controller.lastTypeTimeS < 0.85);
+        (nowS - widget.controller.lastTypeTimeS < 0.95);
+    // Saat fokus di Email, langsung masuk pose kepo penuh (0.88 -> 1.0 saat aktif mengetik)
     final double userPeekT =
-        mode == SlimeMode.user ? (typingUser ? 1.0 : 0.45) : 0.0;
-    _userPeek +=
-        (userPeekT - _userPeek) * (1.0 - math.exp(-dt * (typingUser ? 9.0 : 5.0)));
+        mode == SlimeMode.user ? (typingUser ? 1.0 : 0.88) : 0.0;
+    _userPeek += (userPeekT - _userPeek) *
+        (1.0 - math.exp(-dt * (mode == SlimeMode.user ? 10.0 : 6.0)));
 
     _moodErr +=
         ((mode == SlimeMode.error ? 1.0 : 0.0) - _moodErr) *
@@ -338,10 +352,18 @@ class _SlimeViewState extends State<SlimeView>
     } else {
       final double k = math.max(0.0, 1.0 - dt * 10.0);
       _shakeX *= k;
-      final double tiltTarget = _userPeek > 0.01
-          ? _userPeek * _tanh(_lx * 2.5 - 0.5) * 0.16
-          : 0.0;
-      _tilt += (tiltTarget - _tilt) * (1.0 - math.exp(-dt * 7.0));
+      double tiltTarget = 0.0;
+      if (_userPeek > 0.01) {
+        // Gestur miring mengintip ("kepo"): miring jelas ~14-18 derajat mengikuti arah bacaan,
+        // tetap punya kemiringan penasaran walau kursor berada di tengah layar + goyangan halus.
+        final double gazeBias = _tanh(_lx * 2.2 - 0.35);
+        final double minCock = gazeBias >= 0.0
+            ? math.max(0.20, gazeBias * 0.30)
+            : math.min(-0.22, gazeBias * 0.30);
+        final double curiousSway = 0.03 * math.sin(nowS * 3.4);
+        tiltTarget = _userPeek * (minCock + curiousSway);
+      }
+      _tilt += (tiltTarget - _tilt) * (1.0 - math.exp(-dt * 8.5));
     }
 
     _jumpY = 0.0;
@@ -527,6 +549,8 @@ class _SlimePainter extends CustomPainter {
 
   Path _buildBody(double wob, double t) {
     final List<double> pts = List<double>.filled(_n * 2, 0.0);
+    // Lengkungan badan bagian atas ("melongok kepo") condong ke arah teks yang diintip
+    final double neckArchX = userPeek * (lx * 9.5 + tilt * 18.0);
     for (int i = 0; i < _n; i++) {
       final double th = i * _tau / _n;
       final double s = math.sin(th);
@@ -536,6 +560,7 @@ class _SlimePainter extends CustomPainter {
       if (s >= 0.0) {
         y = _b * s;
         x *= 1.0 - 0.06 * s * s;
+        x += neckArchX * s * s;
       } else {
         y = _b * s * _fb;
         x *= 1.0 + 0.10 * (-s);
@@ -609,24 +634,54 @@ class _SlimePainter extends CustomPainter {
       return;
     }
 
-    final double ex = x + lx * 4.0;
-    final double ey = y + ly * 3.2;
+    final double lookBoostX = 4.0 + 4.2 * userPeek;
+    final double lookBoostY = 3.2 + 3.6 * userPeek;
+    final double ex = x + lx * lookBoostX;
+    final double ey = y + ly * lookBoostY + userPeek * 2.2;
+
+    // Saat mode kepo, satu mata sedikit membelalak penasaran & satu mata sedikit menyipit fokus
+    final double curiousScale = userPeek > 0.01
+        ? (side > 0 ? 1.0 + 0.14 * userPeek : 1.0 - 0.06 * userPeek)
+        : 1.0;
+    final double erx = r * curiousScale;
     fillPaint.color = _dark;
-    final double ry = math.max(0.6, r * 1.12 * open);
-    c.drawOval(Rect.fromLTRB(ex - r, ey - ry, ex + r, ey + ry), fillPaint);
+    final double ry = math.max(0.6, erx * 1.12 * open);
+    c.drawOval(Rect.fromLTRB(ex - erx, ey - ry, ex + erx, ey + ry), fillPaint);
 
     if (open > 0.35) {
       fillPaint.color = const Color(0xF2FFFFFF);
       c.drawCircle(
-        Offset(ex - r * 0.32, ey - r * 0.38),
-        r * 0.34,
+        Offset(ex - erx * 0.32, ey - erx * 0.38),
+        erx * 0.34,
         fillPaint,
       );
       c.drawCircle(
-        Offset(ex + r * 0.32, ey + r * 0.28),
-        r * 0.16,
+        Offset(ex + erx * 0.32, ey + erx * 0.28),
+        erx * 0.16,
         fillPaint,
       );
+    }
+
+    // Alis penasaran ("kepo"): satu alis terangkat tinggi melengkung, satu alis miring mengamati
+    if (userPeek > 0.05) {
+      strokePaint
+        ..color = _dark.withValues(alpha: (userPeek * 0.92).clamp(0.0, 1.0))
+        ..strokeWidth = 2.4;
+      final Path brow = Path();
+      if (side > 0) {
+        // Alis kanan terangkat tinggi penasaran
+        final double by = ey - erx * 1.48 - 2.6 * userPeek;
+        brow
+          ..moveTo(ex - erx * 0.78, by + 2.2)
+          ..quadraticBezierTo(ex, by - 4.2, ex + erx * 0.82, by + 1.0);
+      } else {
+        // Alis kiri sedikit turun fokus mengintip
+        final double by = ey - erx * 1.25 - 0.6 * userPeek;
+        brow
+          ..moveTo(ex - erx * 0.78, by - 0.5)
+          ..quadraticBezierTo(ex, by - 2.2, ex + erx * 0.78, by + 2.0);
+      }
+      c.drawPath(brow, strokePaint);
     }
   }
 
@@ -664,9 +719,12 @@ class _SlimePainter extends CustomPainter {
         ..quadraticBezierTo(4.0, my + 7.0, 8.0, my);
       c.drawPath(mPath, strokePaint);
     } else if (mode == SlimeMode.user) {
-      final double ry = 3.0 + (talking ? 1.6 * math.sin(t * 16.0) : 0.4);
+      final double mx = lx * 3.2 * userPeek;
+      final double myShift = my + userPeek * 2.0;
+      final double ry = 3.4 + (talking ? 2.0 * math.sin(t * 18.0).abs() : 0.6);
+      final double rx = 3.8 + (talking ? 0.8 * math.cos(t * 18.0) : 0.2);
       c.drawOval(
-        Rect.fromLTRB(-3.4, my - ry, 3.4, my + ry),
+        Rect.fromLTRB(mx - rx, myShift - ry, mx + rx, myShift + ry),
         fillPaint,
       );
     } else {
@@ -689,10 +747,14 @@ class _SlimePainter extends CustomPainter {
     final double baseY = size.height - _bottomPadDp;
 
     final double breath = animEnabled ? 0.022 * math.sin(t * 2.3) : 0.0;
-    final double stt = st + jst + breath + userPeek * 0.035;
-    final double sx = 1.0 - stt * 0.6;
+    // Saat kepo: badan memanjang melongok (+0.075) dan condong maju mendekati kotak Email (+5.5 dp)
+    final double stt = st + jst + breath + userPeek * 0.075;
+    final double sx = 1.0 - stt * 0.55;
     final double sy = 1.0 + stt;
-    final double leanX = mode == SlimeMode.error ? 0.0 : tilt * 14.0;
+    final double leanX = mode == SlimeMode.error
+        ? 0.0
+        : (tilt * 26.0 + userPeek * lx * 16.0);
+    final double leanDownY = userPeek * 5.5;
 
     final Paint fillPaint = Paint()
       ..isAntiAlias = true
@@ -708,19 +770,19 @@ class _SlimePainter extends CustomPainter {
     fillPaint.color = const Color(0xFF5A0F23).withValues(alpha: sa);
     final double srx = _a * 0.92 * (1.0 - jumpY / 130.0);
     final double sry = 6.5 * (1.0 - jumpY / 150.0);
-    final double shCx = cx + (shakeX * 0.6 + leanX * 0.5);
+    final double shCx = cx + (shakeX * 0.6 + leanX * 0.55);
     canvas.drawOval(
       Rect.fromLTRB(
         shCx - srx,
-        baseY + 3.0 - sry,
+        baseY + leanDownY + 3.0 - sry,
         shCx + srx,
-        baseY + 3.0 + sry,
+        baseY + leanDownY + 3.0 + sry,
       ),
       fillPaint,
     );
 
     canvas.save();
-    canvas.translate(cx + shakeX + leanX, baseY - jumpY);
+    canvas.translate(cx + shakeX + leanX, baseY + leanDownY - jumpY);
     canvas.rotate(tilt);
     canvas.scale(sx, sy);
 
@@ -857,9 +919,22 @@ class _SlimePainter extends CustomPainter {
       double hx = rx + (cx2 - rx) * e;
       double hy = ry + (cy2 - ry) * e;
 
-      if (userPeek > 0.01 && s * tilt > 0.0) {
-        hy -= tilt.abs() * 28.0 * userPeek;
-        hx -= s * tilt.abs() * 14.0 * userPeek;
+      // Saat kepo di kolom Email (dan bukan sedang menutup mata di Password):
+      // satu tangan naik menempel di dekat pipi/dagu ("hmm nulis siapa nih?"), tangan satunya menyeimbangkan badan!
+      final double curiousHand = userPeek * (1.0 - e);
+      if (curiousHand > 0.01) {
+        final int chinSide = tilt >= 0.0 ? -1 : 1;
+        if (s == chinSide) {
+          final double chinX = s * (_a * 0.34) + lx * 3.0;
+          final double chinY = _mouthY + 6.5;
+          hx = hx + (chinX - hx) * curiousHand;
+          hy = hy + (chinY - hy) * curiousHand;
+        } else {
+          final double balX = s * (_a * 1.08);
+          final double balY = -_h * 0.26 - tilt.abs() * 18.0;
+          hx = hx + (balX - hx) * curiousHand;
+          hy = hy + (balY - hy) * curiousHand;
+        }
       }
       if (s < 0) {
         hx -= peekV * hr * 1.6;

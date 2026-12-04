@@ -221,7 +221,11 @@ class _LoginScreenState extends State<LoginScreen>
       );
       if (!mounted) return;
 
-      await SessionManager.saveLoginSession(result.token, result.profile);
+      await SessionManager.saveLoginSession(
+        result.token,
+        result.profile,
+        menus: result.menus,
+      );
       if (!mounted) return;
 
       setState(() {

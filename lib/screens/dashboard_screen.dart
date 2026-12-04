@@ -3,11 +3,15 @@ import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
 import '../api/session_manager.dart';
+import '../models/mobile_menu.dart';
 import '../theme/wahana_colors.dart';
+import '../widgets/dots_loading_view.dart';
+import '../widgets/dynamic_menu_icon.dart';
 import '../widgets/glass_tab_bar.dart';
 import '../widgets/neu_box.dart';
 import '../widgets/sales_chart_view.dart';
 import '../widgets/skeleton_view.dart';
+import '../widgets/slime_refresh_view.dart';
 import '../widgets/target_ring_view.dart';
 import '../widgets/wahana_icons.dart';
 import 'login_screen.dart';
@@ -56,6 +60,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     tapName: '-',
     clusterName: '-',
   );
+  List<MobileMenuHeader> _menus = MobileMenuHeader.defaultFallbackMenus();
 
   int _activeTab = 0;
   bool _skeletonDone = false;
@@ -117,15 +122,25 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     final SalesProfile cached = await SessionManager.getCachedProfile();
+    final List<MobileMenuHeader> cachedMenus =
+        await SessionManager.getCachedMenus();
     if (!mounted) return;
-    setState(() => _profile = cached);
+    setState(() {
+      _profile = cached;
+      _menus = cachedMenus;
+    });
 
     try {
-      final SalesProfile fresh = await ApiClient.fetchMe(token);
+      final MeSyncResult sync = await ApiClient.fetchMeWithMenus(token);
       if (!mounted) return;
-      await SessionManager.updateProfile(fresh);
+      await SessionManager.updateProfile(sync.profile, menus: sync.menus);
       if (!mounted) return;
-      setState(() => _profile = fresh);
+      setState(() {
+        _profile = sync.profile;
+        if (sync.menus != null) {
+          _menus = sync.menus!;
+        }
+      });
     } on ApiFailure catch (err) {
       if (!mounted) return;
       if (err.unauthorized) {
@@ -142,6 +157,56 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
     } catch (_) {
       // Pertahankan data sesi lokal apabila koneksi sedang tidak stabil
+    }
+  }
+
+  /// Swipe refresh: sinkron ulang profil + menu dari server.
+  /// Mengembalikan true bila berhasil, false bila offline (data lokal dipertahankan).
+  Future<bool> _refreshFromServer() async {
+    final String? token = await SessionManager.getToken();
+    if (!mounted) return false;
+    if (token == null) {
+      _navigateToLogin();
+      return false;
+    }
+
+    try {
+      final MeSyncResult sync = await ApiClient.fetchMeWithMenus(token);
+      if (!mounted) return false;
+      await SessionManager.updateProfile(sync.profile, menus: sync.menus);
+      if (!mounted) return false;
+      setState(() {
+        _profile = sync.profile;
+        if (sync.menus != null) {
+          _menus = sync.menus!;
+        }
+        if (_activeTab == 0) {
+          _homePlayTrigger++;
+        } else if (_activeTab == 1) {
+          _statsPlayTrigger++;
+        }
+      });
+      if (_activeTab == 0) {
+        _counterController.forward(from: 0.0);
+      }
+      return true;
+    } on ApiFailure catch (err) {
+      if (!mounted) return false;
+      if (err.unauthorized) {
+        await SessionManager.clearSession();
+        if (!mounted) return false;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(err.message),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        _navigateToLogin();
+      }
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -185,6 +250,59 @@ class _DashboardScreenState extends State<DashboardScreen>
     } else {
       _counterController.stop();
     }
+  }
+
+  Future<void> _openChangePasswordSheet() async {
+    final String? token = await SessionManager.getToken();
+    if (!mounted) return;
+    if (token == null) {
+      _navigateToLogin();
+      return;
+    }
+
+    final _ChangePwdOutcome? outcome =
+        await showModalBottomSheet<_ChangePwdOutcome>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x66171923),
+      builder: (ctx) => _ChangePasswordSheet(token: token),
+    );
+
+    if (!mounted || outcome == null) return;
+
+    if (outcome.unauthorized) {
+      await SessionManager.clearSession();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(outcome.message),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      _navigateToLogin();
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          outcome.message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 13.0, color: WahanaColors.white),
+        ),
+        backgroundColor: WahanaColors.success,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(32.0, 0.0, 32.0, 16.0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14.0),
+        ),
+        duration: const Duration(milliseconds: 2200),
+      ),
+    );
   }
 
   Future<void> _performLogout() async {
@@ -270,9 +388,10 @@ class _DashboardScreenState extends State<DashboardScreen>
         child: Column(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                physics: const ClampingScrollPhysics(),
+              child: SlimeRefreshView(
+                enabled: _skeletonDone,
+                scrollController: _scrollController,
+                onRefresh: _refreshFromServer,
                 padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 12.0),
                 child: !_skeletonDone
                     ? const SkeletonView()
@@ -609,54 +728,8 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         ),
 
-        // 2.5 Menu (5 Item: Order, Stok Sales, PNL, History, Outlet)
-        const Padding(
-          padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 2.0),
-          child: Text(
-            WahanaStrings.menuTitle,
-            style: TextStyle(
-              fontSize: 17.0,
-              fontWeight: FontWeight.w500,
-              color: WahanaColors.ink,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2.0),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: _buildMenuCard('Order', WahanaIconType.cart),
-              ),
-              Expanded(
-                flex: 2,
-                child: _buildMenuCard('Stok Sales', WahanaIconType.packageBox),
-              ),
-              Expanded(
-                flex: 2,
-                child: _buildMenuCard('PNL', WahanaIconType.pnl),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2.0),
-          child: Row(
-            children: [
-              const Spacer(flex: 1),
-              Expanded(
-                flex: 2,
-                child: _buildMenuCard('History', WahanaIconType.history),
-              ),
-              Expanded(
-                flex: 2,
-                child: _buildMenuCard('Outlet', WahanaIconType.outlet),
-              ),
-              const Spacer(flex: 1),
-            ],
-          ),
-        ),
+        // 2.5 Menu Dinamis dari Database (Header + opsional Detail Sub-Menu)
+        ..._buildDynamicMenuSection(),
 
         // Transaksi Terakhir
         const Padding(
@@ -692,32 +765,221 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildMenuCard(String label, WahanaIconType icon) {
-    return NeuBox(
-      style: NeuStyle.raised,
-      radius: 18.0,
-      customDepth: 4.0,
-      height: 102.0,
-      interactive: true,
-      semanticLabel: label,
-      padding: const EdgeInsets.symmetric(horizontal: 4.0),
-      alignment: Alignment.center,
-      onTap: () => _showComingSoonToast(label),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          WahanaIcon(icon, size: 24.0, color: WahanaColors.maroon),
-          const SizedBox(height: 6.0),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 11.0,
-              color: WahanaColors.ink,
-            ),
+  List<Widget> _buildDynamicMenuSection() {
+    if (_menus.isEmpty) {
+      return const [];
+    }
+
+    final List<Widget> widgets = <Widget>[
+      const Padding(
+        padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 2.0),
+        child: Text(
+          WahanaStrings.menuTitle,
+          style: TextStyle(
+            fontSize: 17.0,
+            fontWeight: FontWeight.w500,
+            color: WahanaColors.ink,
           ),
-        ],
+        ),
+      ),
+    ];
+
+    // Bagi per baris maksimal 3 kartu dengan posisi simetris di tengah
+    for (int i = 0; i < _menus.length; i += 3) {
+      final int end = (i + 3 < _menus.length) ? i + 3 : _menus.length;
+      final List<MobileMenuHeader> rowItems = _menus.sublist(i, end);
+
+      List<Widget> rowChildren;
+      if (rowItems.length == 3) {
+        rowChildren = [
+          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[0])),
+          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[1])),
+          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[2])),
+        ];
+      } else if (rowItems.length == 2) {
+        rowChildren = [
+          const Spacer(flex: 1),
+          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[0])),
+          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[1])),
+          const Spacer(flex: 1),
+        ];
+      } else {
+        rowChildren = [
+          const Spacer(flex: 2),
+          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[0])),
+          const Spacer(flex: 2),
+        ];
+      }
+
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2.0),
+          child: Row(children: rowChildren),
+        ),
+      );
+    }
+
+    return widgets;
+  }
+
+  Widget _buildDynamicMenuCard(MobileMenuHeader menu) {
+    final bool locked = !menu.isEnabled;
+
+    return Opacity(
+      opacity: locked ? 0.62 : 1.0,
+      child: NeuBox(
+        style: NeuStyle.raised,
+        radius: 18.0,
+        customDepth: 4.0,
+        height: 102.0,
+        interactive: true,
+        semanticLabel: menu.title,
+        padding: const EdgeInsets.symmetric(horizontal: 4.0),
+        alignment: Alignment.center,
+        onTap: () => _onHeaderMenuTapped(menu),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DynamicMenuIcon(
+                  iconType: menu.iconType,
+                  iconValue: menu.iconValue,
+                  resolvedSvgPath: menu.resolvedSvgPath,
+                  size: 24.0,
+                  color: locked
+                      ? WahanaColors.textSecondary
+                      : WahanaColors.maroon,
+                ),
+                const SizedBox(height: 6.0),
+                Text(
+                  menu.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.0,
+                    color: locked
+                        ? WahanaColors.textSecondary
+                        : WahanaColors.ink,
+                  ),
+                ),
+              ],
+            ),
+            if (menu.badgeText != null && menu.badgeText!.isNotEmpty)
+              Positioned(
+                top: -12.0,
+                right: 2.0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5.0,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: WahanaColors.maroon,
+                    borderRadius: BorderRadius.circular(8.0),
+                  ),
+                  child: Text(
+                    menu.badgeText!,
+                    style: const TextStyle(
+                      fontSize: 8.0,
+                      fontWeight: FontWeight.w700,
+                      color: WahanaColors.white,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onHeaderMenuTapped(MobileMenuHeader menu) async {
+    if (!menu.isEnabled) {
+      final String msg = (menu.disabledMessage != null &&
+              menu.disabledMessage!.isNotEmpty)
+          ? menu.disabledMessage!
+          : 'Menu ${menu.title} sedang ditutup sementara';
+      _showCustomInfoSnackBar(msg);
+      return;
+    }
+
+    // Jika Header memiliki Sub-Menu Detail aktif -> buka Bottom Sheet Neumorphism
+    if (menu.hasDetails) {
+      final MobileMenuDetail? chosen =
+          await showModalBottomSheet<MobileMenuDetail>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        barrierColor: const Color(0x66171923),
+        builder: (_) => _MenuDetailsSheet(header: menu),
+      );
+
+      if (!mounted || chosen == null) return;
+      _onDetailMenuTapped(chosen);
+      return;
+    }
+
+    // Jika Header TANPA Detail -> langsung eksekusi aksi Header
+    _executeMenuAction(
+      title: menu.title,
+      actionType: menu.actionType,
+      targetKey: menu.targetKey,
+      customMessage: menu.disabledMessage,
+    );
+  }
+
+  void _onDetailMenuTapped(MobileMenuDetail detail) {
+    if (!detail.isEnabled) {
+      final String msg = (detail.disabledMessage != null &&
+              detail.disabledMessage!.isNotEmpty)
+          ? detail.disabledMessage!
+          : 'Sub-menu ${detail.title} sedang ditutup sementara';
+      _showCustomInfoSnackBar(msg);
+      return;
+    }
+
+    _executeMenuAction(
+      title: detail.title,
+      actionType: detail.actionType,
+      targetKey: detail.targetKey,
+      customMessage: detail.disabledMessage,
+    );
+  }
+
+  void _executeMenuAction({
+    required String title,
+    required String actionType,
+    String? targetKey,
+    String? customMessage,
+  }) {
+    // Router modul internal berdasarkan targetKey akan ditambahkan di sini seiring modul selesai.
+    if (customMessage != null && customMessage.isNotEmpty) {
+      _showCustomInfoSnackBar(customMessage);
+      return;
+    }
+    _showComingSoonToast(title);
+  }
+
+  void _showCustomInfoSnackBar(String text) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 13.0, color: WahanaColors.white),
+        ),
+        backgroundColor: WahanaColors.cardDark,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(32.0, 0.0, 32.0, 16.0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14.0),
+        ),
+        duration: const Duration(milliseconds: 2000),
       ),
     );
   }
@@ -848,64 +1110,392 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   // ==================== TAB 3: PROFIL ====================
   Widget _buildProfileTab() {
+    final bool isActive = _profile.status.toUpperCase() == 'ACTIVE';
+    final String initials = _profile.initials;
+    final String userSalesIdText = _profile.userId > 0
+        ? '#${_profile.userId} • Sales #${_profile.salesId}'
+        : '-';
+    final String warehouseSubtitle = _profile.warehouseCode;
+    final double limitRatio = _profile.salesLimit > 0
+        ? (_profile.sisaLimit / _profile.salesLimit).clamp(0.0, 1.0)
+        : 0.0;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildTabHeader(
           title: WahanaStrings.tabProfile,
-          subtitle: 'Akun sales',
+          subtitle: 'Informasi akun & wilayah kerja',
         ),
+
+        // 1. Kartu Header Identitas Sales
         NeuBox(
           style: NeuStyle.raised,
           radius: 18.0,
-          padding: const EdgeInsets.all(20.0),
+          padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18.0),
           child: Column(
             children: [
-              const NeuBox(
+              NeuBox(
                 style: NeuStyle.inset,
                 radius: 40.0,
-                width: 80.0,
-                height: 80.0,
+                width: 78.0,
+                height: 78.0,
                 alignment: Alignment.center,
-                child: WahanaIcon(
-                  WahanaIconType.user,
-                  size: 38.0,
-                  color: WahanaColors.ink,
-                ),
+                child: initials.isNotEmpty
+                    ? Text(
+                        initials,
+                        style: const TextStyle(
+                          fontSize: 24.0,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.0,
+                          color: WahanaColors.maroon,
+                        ),
+                      )
+                    : const WahanaIcon(
+                        WahanaIconType.user,
+                        size: 36.0,
+                        color: WahanaColors.ink,
+                      ),
               ),
               const SizedBox(height: 12.0),
               Text(
                 _profile.salesName,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 17.0,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 18.0,
+                  fontWeight: FontWeight.w600,
                   color: WahanaColors.ink,
                 ),
               ),
-              const SizedBox(height: 2.0),
+              const SizedBox(height: 8.0),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6.0,
+                runSpacing: 6.0,
+                children: [
+                  _buildProfileBadge(
+                    label: _profile.salesCode,
+                    bgColor: const Color(0x16A0243C),
+                    textColor: WahanaColors.maroon,
+                  ),
+                  _buildProfileBadge(
+                    label: _profile.formattedRoleBadge,
+                    bgColor: WahanaColors.skeleton,
+                    textColor: WahanaColors.ink,
+                  ),
+                  _buildProfileBadge(
+                    label: isActive ? 'AKTIF' : 'NON-AKTIF',
+                    bgColor: isActive
+                        ? const Color(0x1A1F6B45)
+                        : const Color(0x1AA0243C),
+                    textColor:
+                        isActive ? WahanaColors.success : WahanaColors.maroon,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // 2. Kartu Akun & Kontak
+        NeuBox(
+          style: NeuStyle.raised,
+          radius: 18.0,
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'AKUN & KONTAK',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.9,
+                  color: WahanaColors.maroon,
+                ),
+              ),
+              const SizedBox(height: 8.0),
+              _buildProfileDetailRow(
+                label: 'ID Akun',
+                value: userSalesIdText,
+              ),
+              _buildProfileDivider(),
+              _buildProfileDetailRow(
+                label: 'Kode Sales',
+                value: _profile.salesCode,
+              ),
+              _buildProfileDivider(),
+              _buildProfileDetailRow(
+                label: 'Email',
+                value: _profile.userEmail,
+              ),
+              _buildProfileDivider(),
+              _buildProfileDetailRow(
+                label: 'No. Telepon',
+                value: _profile.phone,
+              ),
+              if (_profile.bakulkuPhone != '-') ...[
+                _buildProfileDivider(),
+                _buildProfileDetailRow(
+                  label: 'No. Digipos',
+                  value: _profile.formattedDigipos,
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        // 3. Kartu Wilayah & Gudang Kanvas
+        NeuBox(
+          style: NeuStyle.raised,
+          radius: 18.0,
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'WILAYAH & GUDANG',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.9,
+                  color: WahanaColors.maroon,
+                ),
+              ),
+              const SizedBox(height: 8.0),
+              _buildProfileDetailRow(
+                label: 'Cluster',
+                value: _profile.formattedClusterLabel,
+                subValue: _profile.clusterCode.isNotEmpty
+                    ? _profile.clusterCode
+                    : null,
+              ),
+              _buildProfileDivider(),
+              _buildProfileDetailRow(
+                label: 'TAP',
+                value: _profile.tapName,
+                subValue:
+                    _profile.tapCode.isNotEmpty ? _profile.tapCode : null,
+              ),
+              _buildProfileDivider(),
+              _buildProfileDetailRow(
+                label: 'Gudang Sales',
+                value: _profile.warehouseName,
+                subValue:
+                    warehouseSubtitle.isNotEmpty ? warehouseSubtitle : null,
+              ),
+            ],
+          ),
+        ),
+
+        // 4. Kartu Sisa Limit Kanvas (Plafon)
+        if (_profile.salesLimit > 0)
+          NeuBox(
+            style: NeuStyle.raised,
+            radius: 18.0,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16.0,
+              vertical: 14.0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Sisa limit kanvas',
+                        style: TextStyle(
+                          fontSize: 13.0,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      _formatRupiah(_profile.sisaLimit),
+                      style: const TextStyle(
+                        fontSize: 14.0,
+                        fontWeight: FontWeight.w600,
+                        color: WahanaColors.ink,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8.0),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4.0),
+                  child: SizedBox(
+                    height: 6.0,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Container(color: WahanaColors.skeleton),
+                        FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: limitRatio,
+                          child: Container(color: WahanaColors.maroon),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6.0),
+                Text(
+                  'Plafon total ${_formatRupiah(_profile.salesLimit)}',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 11.0,
+                    color: WahanaColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // 5. Tombol Ubah Password
+        NeuBox(
+          style: NeuStyle.raised,
+          radius: 18.0,
+          interactive: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+          onTap: _openChangePasswordSheet,
+          child: Row(
+            children: const [
+              WahanaIcon(
+                WahanaIconType.lock,
+                size: 18.0,
+                color: WahanaColors.maroon,
+              ),
+              SizedBox(width: 10.0),
+              Expanded(
+                child: Text(
+                  'Ubah password',
+                  style: TextStyle(
+                    fontSize: 14.0,
+                    fontWeight: FontWeight.w500,
+                    color: WahanaColors.ink,
+                  ),
+                ),
+              ),
               Text(
-                '${_profile.salesCode} • ${_profile.formattedClusterLabel}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12.0,
-                  color: WahanaColors.textSecondary,
+                'Atur',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: WahanaColors.maroon,
                 ),
               ),
             ],
           ),
         ),
-        _buildInfoRowCard(
-          title: 'Shift',
-          subtitle: 'Jadwal hari ini',
-          trailing: 'Pagi',
-          trailingColor: WahanaColors.ink,
+
+        // 6. Tombol Keluar Ringkas di Bawah Profil
+        NeuBox(
+          style: NeuStyle.raised,
+          radius: 18.0,
+          interactive: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+          onTap: _performLogout,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: const [
+              WahanaIcon(
+                WahanaIconType.logout,
+                size: 18.0,
+                color: WahanaColors.maroon,
+              ),
+              SizedBox(width: 8.0),
+              Text(
+                'Keluar dari akun',
+                style: TextStyle(
+                  fontSize: 14.0,
+                  fontWeight: FontWeight.w500,
+                  color: WahanaColors.maroon,
+                ),
+              ),
+            ],
+          ),
         ),
-        _buildInfoRowCard(
-          title: 'Printer struk',
-          subtitle: 'Bluetooth',
-          trailing: 'Belum ada',
-          trailingColor: WahanaColors.ink,
+      ],
+    );
+  }
+
+  Widget _buildProfileBadge({
+    required String label,
+    required Color bgColor,
+    required Color textColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10.0),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11.0,
+          fontWeight: FontWeight.w600,
+          color: textColor,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileDivider() {
+    return Container(
+      height: 1.0,
+      margin: const EdgeInsets.symmetric(vertical: 9.0),
+      color: const Color(0xFFDCE1EE),
+    );
+  }
+
+  Widget _buildProfileDetailRow({
+    required String label,
+    required String value,
+    String? subValue,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 98.0,
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: WahanaColors.textSecondary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8.0),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                value,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  fontSize: 13.0,
+                  fontWeight: FontWeight.w500,
+                  color: WahanaColors.ink,
+                ),
+              ),
+              if (subValue != null && subValue.isNotEmpty) ...[
+                const SizedBox(height: 1.5),
+                Text(
+                  subValue,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 11.0,
+                    color: WahanaColors.textSecondary,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ],
     );
@@ -1141,6 +1731,717 @@ class _AutoSlidingBannerState extends State<_AutoSlidingBanner>
           ],
         );
       },
+    );
+  }
+}
+
+class _ChangePwdOutcome {
+  final String message;
+  final bool unauthorized;
+
+  const _ChangePwdOutcome({
+    required this.message,
+    this.unauthorized = false,
+  });
+}
+
+class _ChangePasswordSheet extends StatefulWidget {
+  final String token;
+
+  const _ChangePasswordSheet({required this.token});
+
+  @override
+  State<_ChangePasswordSheet> createState() => _ChangePasswordSheetState();
+}
+
+class _ChangePasswordSheetState extends State<_ChangePasswordSheet>
+    with SingleTickerProviderStateMixin {
+  final TextEditingController _oldCtrl = TextEditingController();
+  final TextEditingController _newCtrl = TextEditingController();
+  final TextEditingController _confirmCtrl = TextEditingController();
+
+  final FocusNode _oldFocus = FocusNode();
+  final FocusNode _newFocus = FocusNode();
+  final FocusNode _confirmFocus = FocusNode();
+
+  late final AnimationController _shakeController;
+  late final Animation<double> _shakeAnim;
+  int _shakeFieldIndex = -1; // 0 = old, 1 = new, 2 = confirm
+
+  bool _showOld = false;
+  bool _showNew = false;
+  bool _showConfirm = false;
+  bool _isSubmitting = false;
+  String? _submitError;
+
+  @override
+  void initState() {
+    super.initState();
+    _shakeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+    _shakeAnim = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: -11.0), weight: 1),
+      TweenSequenceItem(tween: Tween(begin: -11.0, end: 11.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 11.0, end: -8.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -8.0, end: 8.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 8.0, end: -4.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: -4.0, end: 4.0), weight: 2),
+      TweenSequenceItem(tween: Tween(begin: 4.0, end: 0.0), weight: 1),
+    ]).animate(_shakeController);
+  }
+
+  /// Pesan validasi langsung (real-time) saat user mengetik.
+  ({String text, Color color})? _computeLiveFeedback() {
+    if (_submitError != null && _submitError!.isNotEmpty) {
+      return (text: _submitError!, color: WahanaColors.maroon);
+    }
+
+    final String oldVal = _oldCtrl.text;
+    final String newVal = _newCtrl.text;
+    final String confirmVal = _confirmCtrl.text;
+
+    // Jika mulai mengisi password baru/konfirmasi tapi password lama belum diisi
+    if (oldVal.isEmpty && (newVal.isNotEmpty || confirmVal.isNotEmpty)) {
+      return (
+        text: 'Masukkan password lama terlebih dahulu.',
+        color: WahanaColors.maroon,
+      );
+    }
+
+    if (newVal.isNotEmpty && newVal.length < 6) {
+      return (
+        text: 'Password baru minimal 6 karakter.',
+        color: WahanaColors.maroon,
+      );
+    }
+
+    if (oldVal.isNotEmpty && newVal.isNotEmpty && oldVal == newVal) {
+      return (
+        text: 'Password baru tidak boleh sama dengan password lama.',
+        color: WahanaColors.maroon,
+      );
+    }
+
+    if (confirmVal.isNotEmpty) {
+      if (confirmVal != newVal) {
+        return (
+          text: 'Ulangi password baru belum sama dengan password baru.',
+          color: WahanaColors.maroon,
+        );
+      }
+      if (newVal.length >= 6) {
+        return (
+          text: 'Konfirmasi password baru sudah cocok.',
+          color: WahanaColors.success,
+        );
+      }
+    }
+
+    return null;
+  }
+
+  void _triggerFieldError(String message, int fieldIndex, FocusNode focus) {
+    setState(() {
+      _submitError = message;
+      _shakeFieldIndex = fieldIndex;
+    });
+    focus.requestFocus();
+    final bool disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!disableAnimations) {
+      _shakeController.forward(from: 0.0);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
+
+    final String oldVal = _oldCtrl.text;
+    final String newVal = _newCtrl.text;
+    final String confirmVal = _confirmCtrl.text;
+
+    if (oldVal.isEmpty) {
+      _triggerFieldError(
+        'Masukkan password lama terlebih dahulu.',
+        0,
+        _oldFocus,
+      );
+      return;
+    }
+
+    if (newVal.isEmpty) {
+      _triggerFieldError('Masukkan password baru terlebih dahulu.', 1, _newFocus);
+      return;
+    }
+
+    if (newVal.length < 6) {
+      _triggerFieldError('Password baru minimal 6 karakter.', 1, _newFocus);
+      return;
+    }
+
+    if (newVal == oldVal) {
+      _triggerFieldError(
+        'Password baru tidak boleh sama dengan password lama.',
+        1,
+        _newFocus,
+      );
+      return;
+    }
+
+    if (confirmVal.isEmpty || confirmVal != newVal) {
+      _triggerFieldError(
+        'Ulangi password baru belum sama dengan password baru.',
+        2,
+        _confirmFocus,
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _submitError = null;
+      _isSubmitting = true;
+    });
+
+    try {
+      final String msg = await ApiClient.changePassword(
+        token: widget.token,
+        currentPassword: oldVal,
+        newPassword: newVal,
+        confirmPassword: confirmVal,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(_ChangePwdOutcome(message: msg));
+    } on ApiFailure catch (err) {
+      if (!mounted) return;
+      if (err.unauthorized) {
+        Navigator.of(context).pop(
+          _ChangePwdOutcome(message: err.message, unauthorized: true),
+        );
+        return;
+      }
+      setState(() => _isSubmitting = false);
+      final String f = err.field.toLowerCase();
+      if (f.contains('confirmation')) {
+        _triggerFieldError(err.message, 2, _confirmFocus);
+      } else if (f.contains('new')) {
+        _triggerFieldError(err.message, 1, _newFocus);
+      } else {
+        _triggerFieldError(err.message, 0, _oldFocus);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _triggerFieldError('Terjadi kesalahan: $e', 0, _oldFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _shakeController.dispose();
+    _oldCtrl.dispose();
+    _newCtrl.dispose();
+    _confirmCtrl.dispose();
+    _oldFocus.dispose();
+    _newFocus.dispose();
+    _confirmFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double keyboardBottom = MediaQuery.viewInsetsOf(context).bottom;
+    final ({String text, Color color})? feedback = _computeLiveFeedback();
+    final bool oldFilled = _oldCtrl.text.isNotEmpty;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboardBottom),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: WahanaColors.bg,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28.0)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 20.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: WahanaColors.shadowDark,
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16.0),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Ubah password',
+                            style: TextStyle(
+                              fontSize: 19.0,
+                              fontWeight: FontWeight.w600,
+                              color: WahanaColors.ink,
+                            ),
+                          ),
+                          SizedBox(height: 2.0),
+                          Text(
+                            'Masukkan password lama lalu buat password baru.',
+                            style: TextStyle(
+                              fontSize: 12.0,
+                              color: WahanaColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20.0),
+                      onTap: _isSubmitting
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 10.0,
+                          vertical: 6.0,
+                        ),
+                        child: Text(
+                          'Batal',
+                          style: TextStyle(
+                            fontSize: 13.0,
+                            fontWeight: FontWeight.w500,
+                            color: WahanaColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16.0),
+
+                // 1. Password Lama
+                _buildPasswordField(
+                  fieldIndex: 0,
+                  label: 'Password lama',
+                  hint: 'Masukkan password saat ini',
+                  controller: _oldCtrl,
+                  focusNode: _oldFocus,
+                  visible: _showOld,
+                  enabled: !_isSubmitting,
+                  textInputAction: TextInputAction.next,
+                  onToggleVisible: () => setState(() => _showOld = !_showOld),
+                  onSubmitted: () => _newFocus.requestFocus(),
+                ),
+                const SizedBox(height: 12.0),
+
+                // 2. Password Baru (aktif penuh setelah password lama mulai diisi)
+                Opacity(
+                  opacity: oldFilled ? 1.0 : 0.65,
+                  child: _buildPasswordField(
+                    fieldIndex: 1,
+                    label: 'Password baru',
+                    hint: 'Minimal 6 karakter',
+                    controller: _newCtrl,
+                    focusNode: _newFocus,
+                    visible: _showNew,
+                    enabled: !_isSubmitting,
+                    textInputAction: TextInputAction.next,
+                    onToggleVisible: () => setState(() => _showNew = !_showNew),
+                    onSubmitted: () => _confirmFocus.requestFocus(),
+                  ),
+                ),
+                const SizedBox(height: 12.0),
+
+                // 3. Ulangi Password Baru
+                Opacity(
+                  opacity: (oldFilled && _newCtrl.text.isNotEmpty) ? 1.0 : 0.65,
+                  child: _buildPasswordField(
+                    fieldIndex: 2,
+                    label: 'Ulangi password baru',
+                    hint: 'Ketik ulang password baru',
+                    controller: _confirmCtrl,
+                    focusNode: _confirmFocus,
+                    visible: _showConfirm,
+                    enabled: !_isSubmitting,
+                    textInputAction: TextInputAction.done,
+                    onToggleVisible: () =>
+                        setState(() => _showConfirm = !_showConfirm),
+                    onSubmitted: _submit,
+                  ),
+                ),
+
+                // Info validasi real-time / error inline
+                Container(
+                  constraints: const BoxConstraints(minHeight: 24.0),
+                  margin: const EdgeInsets.only(
+                    left: 6.0,
+                    right: 6.0,
+                    top: 10.0,
+                    bottom: 4.0,
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: feedback != null
+                      ? Text(
+                          feedback.text,
+                          style: TextStyle(
+                            fontSize: 12.0,
+                            fontWeight: FontWeight.w500,
+                            color: feedback.color,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+
+                // Tombol Simpan Password
+                NeuBox(
+                  style: NeuStyle.accent,
+                  radius: 16.0,
+                  height: 70.0,
+                  interactive: true,
+                  enabled: !_isSubmitting,
+                  alignment: Alignment.center,
+                  onTap: _submit,
+                  child: _isSubmitting
+                      ? const DotsLoadingView(color: WahanaColors.white)
+                      : const Text(
+                          'Simpan password',
+                          style: TextStyle(
+                            fontSize: 15.0,
+                            fontWeight: FontWeight.w500,
+                            color: WahanaColors.white,
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPasswordField({
+    required int fieldIndex,
+    required String label,
+    required String hint,
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required bool visible,
+    required bool enabled,
+    required TextInputAction textInputAction,
+    required VoidCallback onToggleVisible,
+    required VoidCallback onSubmitted,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 6.0, bottom: 5.0),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12.0,
+              fontWeight: FontWeight.w500,
+              color: WahanaColors.ink,
+            ),
+          ),
+        ),
+        AnimatedBuilder(
+          animation: _shakeAnim,
+          builder: (context, child) {
+            return Transform.translate(
+              offset: Offset(
+                _shakeFieldIndex == fieldIndex ? _shakeAnim.value : 0.0,
+                0.0,
+              ),
+              child: child,
+            );
+          },
+          child: NeuBox(
+            style: NeuStyle.inset,
+            radius: 16.0,
+            height: 50.0,
+            padding: const EdgeInsets.only(left: 16.0, right: 4.0),
+            child: Row(
+              children: [
+                const WahanaIcon(
+                  WahanaIconType.lock,
+                  size: 19.0,
+                  color: WahanaColors.maroon,
+                ),
+                const SizedBox(width: 12.0),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    enabled: enabled,
+                    obscureText: !visible,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: textInputAction,
+                    style: const TextStyle(
+                      fontSize: 14.0,
+                      color: WahanaColors.ink,
+                    ),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      hintText: hint,
+                      hintStyle: const TextStyle(
+                        fontSize: 13.5,
+                        color: WahanaColors.textSecondary,
+                      ),
+                    ),
+                    onChanged: (_) {
+                      setState(() {
+                        if (_submitError != null) _submitError = null;
+                      });
+                    },
+                    onSubmitted: (_) => onSubmitted(),
+                  ),
+                ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(24.0),
+                  onTap: enabled ? onToggleVisible : null,
+                  child: SizedBox(
+                    width: 44.0,
+                    height: 44.0,
+                    child: Center(
+                      child: WahanaIcon(
+                        visible ? WahanaIconType.eyeOff : WahanaIconType.eye,
+                        size: 19.0,
+                        color: WahanaColors.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Bottom Sheet Light Neumorphism untuk menampilkan daftar Sub-Menu Detail
+/// apabila sebuah Header Menu memiliki item detail aktif dari database.
+class _MenuDetailsSheet extends StatelessWidget {
+  final MobileMenuHeader header;
+
+  const _MenuDetailsSheet({required this.header});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: WahanaColors.bg,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.0)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 20.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40.0,
+                    height: 4.0,
+                    decoration: BoxDecoration(
+                      color: WahanaColors.shadowDark,
+                      borderRadius: BorderRadius.circular(2.0),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16.0),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6.0),
+                  child: Row(
+                    children: [
+                      NeuBox(
+                        style: NeuStyle.inset,
+                        radius: 14.0,
+                        width: 44.0,
+                        height: 44.0,
+                        alignment: Alignment.center,
+                        child: DynamicMenuIcon(
+                          iconType: header.iconType,
+                          iconValue: header.iconValue,
+                          resolvedSvgPath: header.resolvedSvgPath,
+                          size: 22.0,
+                          color: WahanaColors.maroon,
+                        ),
+                      ),
+                      const SizedBox(width: 12.0),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              header.title,
+                              style: const TextStyle(
+                                fontSize: 18.0,
+                                fontWeight: FontWeight.w600,
+                                color: WahanaColors.ink,
+                              ),
+                            ),
+                            if (header.subtitle != null &&
+                                header.subtitle!.isNotEmpty) ...[
+                              const SizedBox(height: 2.0),
+                              Text(
+                                header.subtitle!,
+                                style: const TextStyle(
+                                  fontSize: 12.0,
+                                  color: WahanaColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(20.0),
+                        onTap: () => Navigator.of(context).pop(),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10.0,
+                            vertical: 6.0,
+                          ),
+                          child: Text(
+                            'Tutup',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: WahanaColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12.0),
+                for (final MobileMenuDetail dtl in header.details)
+                  Opacity(
+                    opacity: dtl.isEnabled ? 1.0 : 0.62,
+                    child: NeuBox(
+                      style: NeuStyle.raised,
+                      radius: 18.0,
+                      customDepth: 4.0,
+                      interactive: true,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14.0,
+                        vertical: 12.0,
+                      ),
+                      onTap: () => Navigator.of(context).pop(dtl),
+                      child: Row(
+                        children: [
+                          NeuBox(
+                            style: NeuStyle.inset,
+                            radius: 12.0,
+                            width: 40.0,
+                            height: 40.0,
+                            alignment: Alignment.center,
+                            child: DynamicMenuIcon(
+                              iconType: dtl.iconType,
+                              iconValue: dtl.iconValue,
+                              resolvedSvgPath: dtl.resolvedSvgPath,
+                              size: 20.0,
+                              color: dtl.isEnabled
+                                  ? WahanaColors.maroon
+                                  : WahanaColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(width: 12.0),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        dtl.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14.0,
+                                          fontWeight: FontWeight.w500,
+                                          color: dtl.isEnabled
+                                              ? WahanaColors.ink
+                                              : WahanaColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (dtl.badgeText != null &&
+                                        dtl.badgeText!.isNotEmpty) ...[
+                                      const SizedBox(width: 6.0),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6.0,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: WahanaColors.maroon,
+                                          borderRadius:
+                                              BorderRadius.circular(8.0),
+                                        ),
+                                        child: Text(
+                                          dtl.badgeText!,
+                                          style: const TextStyle(
+                                            fontSize: 9.0,
+                                            fontWeight: FontWeight.w700,
+                                            color: WahanaColors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (dtl.subtitle != null &&
+                                    dtl.subtitle!.isNotEmpty) ...[
+                                  const SizedBox(height: 2.0),
+                                  Text(
+                                    dtl.subtitle!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: WahanaColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

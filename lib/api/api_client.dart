@@ -4,15 +4,28 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/mobile_menu.dart';
 import 'session_manager.dart';
 
 class LoginSuccessResult {
   final String token;
   final SalesProfile profile;
+  final List<MobileMenuHeader>? menus;
 
   const LoginSuccessResult({
     required this.token,
     required this.profile,
+    this.menus,
+  });
+}
+
+class MeSyncResult {
+  final SalesProfile profile;
+  final List<MobileMenuHeader>? menus;
+
+  const MeSyncResult({
+    required this.profile,
+    this.menus,
   });
 }
 
@@ -45,6 +58,21 @@ class ApiClient {
     return Uri.parse('$cleanBase$path');
   }
 
+  static String _maskSensitiveJson(String raw) {
+    return raw.replaceAllMapped(
+      RegExp(
+        r'"(password|current_password|new_password|new_password_confirmation|token)"\s*:\s*"([^"]*)"',
+      ),
+      (m) => '"${m.group(1)}":"***"',
+    );
+  }
+
+  static void _logDebug(String message) {
+    if (kDebugMode) {
+      debugPrint(message);
+    }
+  }
+
   static Future<({int statusCode, String body})> _sendRequest({
     required String method,
     required String path,
@@ -52,10 +80,20 @@ class ApiClient {
     String? jsonBody,
     Duration timeout = _timeout,
   }) async {
+    final Uri url = _uri(path);
+    final Stopwatch sw = Stopwatch()..start();
+
+    _logDebug(
+      '┌── [API REQ] $method $url${token != null ? ' (Bearer Auth)' : ''}',
+    );
+    if (jsonBody != null && jsonBody.isNotEmpty) {
+      _logDebug('│ Body: ${_maskSensitiveJson(jsonBody)}');
+    }
+
     final HttpClient client = HttpClient()..connectionTimeout = timeout;
     try {
       final HttpClientRequest req =
-          await client.openUrl(method, _uri(path)).timeout(timeout);
+          await client.openUrl(method, url).timeout(timeout);
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       req.headers.set(
         HttpHeaders.contentTypeHeader,
@@ -77,7 +115,22 @@ class ApiClient {
       final HttpClientResponse res = await req.close().timeout(timeout);
       final String responseBody =
           await res.transform(utf8.decoder).join().timeout(timeout);
+      sw.stop();
+
+      final String tag =
+          (res.statusCode >= 200 && res.statusCode < 300) ? 'OK' : 'ERROR';
+      _logDebug(
+        '├── [API RES $tag] ${res.statusCode} (${sw.elapsedMilliseconds} ms) $method $path',
+      );
+      _logDebug('└── Body: ${_maskSensitiveJson(responseBody)}');
+
       return (statusCode: res.statusCode, body: responseBody);
+    } catch (e) {
+      sw.stop();
+      _logDebug(
+        '└── [API EXCEPTION] (${sw.elapsedMilliseconds} ms) $method $url -> $e',
+      );
+      rethrow;
     } finally {
       client.close(force: false);
     }
@@ -115,7 +168,8 @@ class ApiClient {
         final data = jsonMap['data'] as Map<String, dynamic>;
         final token = (data['token'] ?? '').toString();
         final profile = _parseProfile(data);
-        return LoginSuccessResult(token: token, profile: profile);
+        final menus = _parseMenusIfPresent(data);
+        return LoginSuccessResult(token: token, profile: profile, menus: menus);
       }
 
       throw ApiFailure(
@@ -144,6 +198,11 @@ class ApiClient {
   }
 
   static Future<SalesProfile> fetchMe(String token) async {
+    final sync = await fetchMeWithMenus(token);
+    return sync.profile;
+  }
+
+  static Future<MeSyncResult> fetchMeWithMenus(String token) async {
     try {
       final res = await _sendRequest(
         method: 'GET',
@@ -165,7 +224,10 @@ class ApiClient {
           res.statusCode < 300 &&
           jsonMap['success'] == true) {
         final data = jsonMap['data'] as Map<String, dynamic>;
-        return _parseProfile(data);
+        return MeSyncResult(
+          profile: _parseProfile(data),
+          menus: _parseMenusIfPresent(data),
+        );
       }
 
       throw ApiFailure(
@@ -175,6 +237,89 @@ class ApiClient {
       rethrow;
     } catch (e) {
       throw ApiFailure(message: e.toString());
+    }
+  }
+
+  static List<MobileMenuHeader>? _parseMenusIfPresent(
+    Map<String, dynamic> data,
+  ) {
+    if (!data.containsKey('menus')) return null;
+    final raw = data['menus'];
+    if (raw is! List) return null;
+    return raw
+        .whereType<Map>()
+        .map((e) => MobileMenuHeader.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  static Future<String> changePassword({
+    required String token,
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: '/api/mobile/change-password',
+        token: token,
+        jsonBody: jsonEncode({
+          'current_password': currentPassword,
+          'new_password': newPassword,
+          'new_password_confirmation': confirmPassword,
+        }),
+      );
+
+      if (res.statusCode == 401) {
+        String msg = 'Sesi login berakhir. Silakan masuk kembali.';
+        try {
+          final err = jsonDecode(res.body) as Map<String, dynamic>;
+          msg = (err['message'] ?? msg).toString();
+        } catch (_) {}
+        throw ApiFailure(message: msg, unauthorized: true);
+      }
+
+      Map<String, dynamic> jsonMap;
+      try {
+        jsonMap = jsonDecode(res.body) as Map<String, dynamic>;
+      } catch (_) {
+        throw ApiFailure(
+          message: res.statusCode == 404
+              ? 'Endpoint ubah password belum tersedia di server (404). Pastikan VPS sudah git pull.'
+              : 'Respons server tidak dikenali (HTTP ${res.statusCode}).',
+          field: 'current_password',
+        );
+      }
+
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        return (jsonMap['message'] ?? 'Password berhasil diperbarui.')
+            .toString();
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal memperbarui password.')
+            .toString(),
+        field: (jsonMap['field'] ?? 'current_password').toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(
+        message: 'Waktu koneksi ke server habis. Coba lagi.',
+        field: 'current_password',
+      );
+    } on SocketException {
+      throw const ApiFailure(
+        message: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+        field: 'current_password',
+      );
+    } catch (e) {
+      throw ApiFailure(
+        message: 'Gangguan jaringan: $e',
+        field: 'current_password',
+      );
     }
   }
 
@@ -197,15 +342,23 @@ class ApiClient {
     final userObj = (data['user'] as Map<String, dynamic>?) ?? const {};
     final salesObj = (data['sales'] as Map<String, dynamic>?) ?? const {};
 
+    String strOrDash(dynamic v, [String fallback = '-']) {
+      final String s = (v ?? '').toString().trim();
+      return s.isEmpty ? fallback : s;
+    }
+
     final int userId = _toInt(userObj['id']);
-    final String userName = (userObj['name'] ?? '').toString();
-    final String userEmail = (userObj['email'] ?? '').toString();
+    final String userName = (userObj['name'] ?? '').toString().trim();
+    final String userEmail = strOrDash(userObj['email'], strOrDash(salesObj['email']));
+    final String userPhone = (userObj['phone'] ?? '').toString().trim();
 
     final int salesId = _toInt(salesObj['id']);
-    final String salesCode = (salesObj['code'] ?? '-').toString();
-    final String salesName = (salesObj['name'] ?? userName).toString();
-    final String tapName = (salesObj['tap_name'] ?? '-').toString();
-    final String clusterName = (salesObj['cluster_name'] ?? '-').toString();
+    final String salesCode = strOrDash(salesObj['code']);
+    final String salesName = strOrDash(salesObj['name'], userName.isEmpty ? '-' : userName);
+    final String phone = strOrDash(
+      salesObj['phone'],
+      userPhone.isEmpty ? '-' : userPhone,
+    );
 
     return SalesProfile(
       userId: userId,
@@ -214,8 +367,20 @@ class ApiClient {
       salesId: salesId,
       salesCode: salesCode,
       salesName: salesName,
-      tapName: tapName,
-      clusterName: clusterName,
+      phone: phone,
+      bakulkuPhone: strOrDash(salesObj['bakulku_phone']),
+      ngrsType: strOrDash(salesObj['ngrs_type']),
+      salesType: strOrDash(salesObj['sales_type']),
+      salesLevel: strOrDash(salesObj['sales_level']),
+      salesLimit: _toInt(salesObj['sales_limit']),
+      sisaLimit: _toInt(salesObj['sisa_limit']),
+      status: strOrDash(salesObj['status'], 'ACTIVE'),
+      tapCode: (salesObj['tap_code'] ?? '').toString().trim(),
+      tapName: strOrDash(salesObj['tap_name']),
+      clusterCode: (salesObj['cluster_code'] ?? '').toString().trim(),
+      clusterName: strOrDash(salesObj['cluster_name']),
+      warehouseCode: (salesObj['warehouse_code'] ?? '').toString().trim(),
+      warehouseName: strOrDash(salesObj['warehouse_name']),
     );
   }
 

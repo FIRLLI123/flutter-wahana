@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/services.dart';
+
+import '../models/mobile_menu.dart';
 
 class SalesProfile {
   final int userId;
@@ -7,8 +10,20 @@ class SalesProfile {
   final int salesId;
   final String salesCode;
   final String salesName;
+  final String phone;
+  final String bakulkuPhone;
+  final String ngrsType;
+  final String salesType;
+  final String salesLevel;
+  final int salesLimit;
+  final int sisaLimit;
+  final String status;
+  final String tapCode;
   final String tapName;
+  final String clusterCode;
   final String clusterName;
+  final String warehouseCode;
+  final String warehouseName;
 
   const SalesProfile({
     required this.userId,
@@ -17,8 +32,20 @@ class SalesProfile {
     required this.salesId,
     required this.salesCode,
     required this.salesName,
+    this.phone = '-',
+    this.bakulkuPhone = '-',
+    this.ngrsType = '-',
+    this.salesType = '-',
+    this.salesLevel = '-',
+    this.salesLimit = 0,
+    this.sisaLimit = 0,
+    this.status = 'ACTIVE',
+    this.tapCode = '',
     required this.tapName,
+    this.clusterCode = '',
     required this.clusterName,
+    this.warehouseCode = '',
+    this.warehouseName = '-',
   });
 
   String get formattedClusterLabel {
@@ -32,6 +59,40 @@ class SalesProfile {
     return 'Cluster $trimmed';
   }
 
+  String get initials {
+    final String source = salesName.trim().isNotEmpty && salesName.trim() != '-'
+        ? salesName.trim()
+        : userName.trim();
+    if (source.isEmpty) return '';
+    final List<String> parts =
+        source.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '';
+    if (parts.length == 1) {
+      final String w = parts[0];
+      return (w.length >= 2 ? w.substring(0, 2) : w).toUpperCase();
+    }
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  String get formattedRoleBadge {
+    final String t = salesType.trim();
+    final String l = salesLevel.trim();
+    final bool hasT = t.isNotEmpty && t != '-';
+    final bool hasL = l.isNotEmpty && l != '-' && l.toUpperCase() != t.toUpperCase();
+    if (hasT && hasL) return '$t • $l';
+    if (hasT) return t;
+    if (hasL) return l;
+    return 'SALES';
+  }
+
+  String get formattedDigipos {
+    final String bp = bakulkuPhone.trim();
+    final String nt = ngrsType.trim();
+    if (bp.isEmpty || bp == '-') return '-';
+    if (nt.isNotEmpty && nt != '-') return '$bp ($nt)';
+    return bp;
+  }
+
   Map<String, dynamic> toMap() => {
         'user_id': userId,
         'user_name': userName,
@@ -39,8 +100,20 @@ class SalesProfile {
         'sales_id': salesId,
         'sales_code': salesCode,
         'sales_name': salesName,
+        'phone': phone,
+        'bakulku_phone': bakulkuPhone,
+        'ngrs_type': ngrsType,
+        'sales_type': salesType,
+        'sales_level': salesLevel,
+        'sales_limit': salesLimit,
+        'sisa_limit': sisaLimit,
+        'status': status,
+        'tap_code': tapCode,
         'tap_name': tapName,
+        'cluster_code': clusterCode,
         'cluster_name': clusterName,
+        'warehouse_code': warehouseCode,
+        'warehouse_name': warehouseName,
       };
 
   factory SalesProfile.fromMap(Map<dynamic, dynamic> map) {
@@ -50,15 +123,32 @@ class SalesProfile {
       return int.tryParse(v?.toString() ?? '') ?? 0;
     }
 
+    String nonEmpty(dynamic v, [String fallback = '-']) {
+      final String s = (v ?? '').toString().trim();
+      return s.isEmpty ? fallback : s;
+    }
+
     return SalesProfile(
       userId: toInt(map['user_id']),
       userName: (map['user_name'] ?? '').toString(),
-      userEmail: (map['user_email'] ?? '').toString(),
+      userEmail: nonEmpty(map['user_email']),
       salesId: toInt(map['sales_id']),
-      salesCode: (map['sales_code'] ?? '-').toString(),
-      salesName: (map['sales_name'] ?? '-').toString(),
-      tapName: (map['tap_name'] ?? '-').toString(),
-      clusterName: (map['cluster_name'] ?? '-').toString(),
+      salesCode: nonEmpty(map['sales_code']),
+      salesName: nonEmpty(map['sales_name']),
+      phone: nonEmpty(map['phone']),
+      bakulkuPhone: nonEmpty(map['bakulku_phone']),
+      ngrsType: nonEmpty(map['ngrs_type']),
+      salesType: nonEmpty(map['sales_type']),
+      salesLevel: nonEmpty(map['sales_level']),
+      salesLimit: toInt(map['sales_limit']),
+      sisaLimit: toInt(map['sisa_limit']),
+      status: nonEmpty(map['status'], 'ACTIVE'),
+      tapCode: (map['tap_code'] ?? '').toString(),
+      tapName: nonEmpty(map['tap_name']),
+      clusterCode: (map['cluster_code'] ?? '').toString(),
+      clusterName: nonEmpty(map['cluster_name']),
+      warehouseCode: (map['warehouse_code'] ?? '').toString(),
+      warehouseName: nonEmpty(map['warehouse_name']),
     );
   }
 }
@@ -106,16 +196,52 @@ class SessionManager {
     return (await getToken()) != null;
   }
 
-  static Future<void> saveLoginSession(String token, SalesProfile profile) async {
+  static Future<void> saveLoginSession(
+    String token,
+    SalesProfile profile, {
+    List<MobileMenuHeader>? menus,
+  }) async {
     final map = <String, dynamic>{
       'auth_token': token.trim(),
       ...profile.toMap(),
     };
+    if (menus != null) {
+      map['menus_json'] =
+          jsonEncode(menus.map((m) => m.toJson()).toList());
+    }
     await _writeAll(map);
   }
 
-  static Future<void> updateProfile(SalesProfile profile) async {
-    await _writeAll(profile.toMap());
+  static Future<void> updateProfile(
+    SalesProfile profile, {
+    List<MobileMenuHeader>? menus,
+  }) async {
+    final map = <String, dynamic>{
+      ...profile.toMap(),
+    };
+    if (menus != null) {
+      map['menus_json'] =
+          jsonEncode(menus.map((m) => m.toJson()).toList());
+    }
+    await _writeAll(map);
+  }
+
+  static Future<List<MobileMenuHeader>> getCachedMenus() async {
+    final all = await _readAll();
+    final raw = all['menus_json']?.toString();
+    if (raw == null || raw.trim().isEmpty) {
+      return MobileMenuHeader.defaultFallbackMenus();
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) => MobileMenuHeader.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+    } catch (_) {}
+    return MobileMenuHeader.defaultFallbackMenus();
   }
 
   static Future<SalesProfile> getCachedProfile() async {
