@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
+import '../models/order_flow_models.dart';
 import 'session_manager.dart';
 
 class LoginSuccessResult {
@@ -22,10 +24,12 @@ class LoginSuccessResult {
 class MeSyncResult {
   final SalesProfile profile;
   final List<MobileMenuHeader>? menus;
+  final DashboardSummary? dashboard;
 
   const MeSyncResult({
     required this.profile,
     this.menus,
+    this.dashboard,
   });
 }
 
@@ -224,9 +228,13 @@ class ApiClient {
           res.statusCode < 300 &&
           jsonMap['success'] == true) {
         final data = jsonMap['data'] as Map<String, dynamic>;
+        final dynamic rawDashboard = data['dashboard'];
         return MeSyncResult(
           profile: _parseProfile(data),
           menus: _parseMenusIfPresent(data),
+          dashboard: rawDashboard is Map
+              ? DashboardMapper.fromMap(rawDashboard)
+              : null,
         );
       }
 
@@ -319,6 +327,324 @@ class ApiClient {
       throw ApiFailure(
         message: 'Gangguan jaringan: $e',
         field: 'current_password',
+      );
+    }
+  }
+
+  static Future<OrderFlowInitResult> fetchOrderFlowInit(String token) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/order/init',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return OrderFlowInitResult.fromJson(data);
+  }
+
+  static Future<CustomerSearchResponse> searchCustomers({
+    required String token,
+    required String query,
+  }) async {
+    final encoded = Uri.encodeQueryComponent(query.trim());
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/customers/search?q=$encoded',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return CustomerSearchResponse.fromJson(data);
+  }
+
+  static Future<CustomerDashboardData> fetchCustomerDashboard({
+    required String token,
+    required int customerId,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/customers/$customerId/dashboard',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return CustomerDashboardData.fromJson(data);
+  }
+
+  static Future<CheckinOutcome> checkInCustomer({
+    required String token,
+    required int customerId,
+    String orderChannel = 'FISIK',
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+    bool isMockLocation = false,
+    String? deviceInfo,
+    String? notes,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: '/api/mobile/checkins/check-in',
+        token: token,
+        jsonBody: jsonEncode({
+          'customer_id': customerId,
+          'order_channel': orderChannel,
+          'latitude': latitude,
+          'longitude': longitude,
+          'accuracy': accuracy,
+          'is_mock_location': isMockLocation,
+          'device_info': deviceInfo ?? _deviceLabel(),
+          'notes': notes,
+        }),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap = _decodeJsonOrThrow(res.body, res.statusCode);
+      final Map<String, dynamic> data =
+          (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        final rawCheckin = data['checkin'];
+        return CheckinOutcome(
+          success: true,
+          alreadyCheckedIn: jsonMap['already_checked_in'] == true,
+          message: (jsonMap['message'] ?? 'Check-in berhasil.').toString(),
+          checkin: rawCheckin is Map
+              ? ActiveCheckinInfo.fromJson(Map<String, dynamic>.from(rawCheckin))
+              : null,
+        );
+      }
+
+      if (res.statusCode == 409 && jsonMap['code'] == 'ACTIVE_CHECKIN_EXISTS') {
+        final rawConflict = data['active_checkin'];
+        return CheckinOutcome(
+          success: false,
+          message: (jsonMap['message'] ??
+                  'Kamu harus checkout dulu di outlet sebelumnya.')
+              .toString(),
+          conflictActiveCheckin: rawConflict is Map
+              ? ActiveCheckinInfo.fromJson(Map<String, dynamic>.from(rawConflict))
+              : null,
+        );
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal melakukan check-in.').toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
+  static Future<({String message, ActiveCheckinInfo? activeCheckin})>
+      checkOutCustomer({
+    required String token,
+    int? checkinId,
+    double? latitude,
+    double? longitude,
+    double? accuracy,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: '/api/mobile/checkins/checkout',
+        token: token,
+        jsonBody: jsonEncode({
+          'checkin_id': checkinId,
+          'latitude': latitude,
+          'longitude': longitude,
+          'accuracy': accuracy,
+        }),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap = _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        final data =
+            (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final rawActive = data['active_checkin'];
+        return (
+          message: (jsonMap['message'] ?? 'Checkout berhasil.').toString(),
+          activeCheckin: rawActive is Map
+              ? ActiveCheckinInfo.fromJson(Map<String, dynamic>.from(rawActive))
+              : null,
+        );
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal melakukan checkout.').toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
+  static Future<SalesActivitiesResponse> fetchActivities({
+    required String token,
+    String filter = 'today',
+  }) async {
+    final encoded = Uri.encodeQueryComponent(filter);
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/activities?filter=$encoded',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return SalesActivitiesResponse.fromJson(data);
+  }
+
+  static Future<SoCatalogResponse> fetchOrderCatalog({
+    required String token,
+    required int customerId,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/orders/catalog?customer_id=$customerId',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return SoCatalogResponse.fromJson(data);
+  }
+
+  static Future<SoSubmitResult> submitSalesOrder({
+    required String token,
+    required int customerId,
+    required int checkinId,
+    int? programId,
+    String? notes,
+    required List<({int productId, int quantity})> items,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: '/api/mobile/orders/submit',
+        token: token,
+        jsonBody: jsonEncode({
+          'customer_id': customerId,
+          'checkin_id': checkinId,
+          'program_id': programId,
+          'notes': notes,
+          'items': items
+              .map((it) => {
+                    'product_id': it.productId,
+                    'quantity': it.quantity,
+                  })
+              .toList(),
+        }),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap =
+          _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        final data =
+            (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+        return SoSubmitResult.fromJson(data);
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal menerbitkan Sales Order.')
+            .toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message:
+            'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
+  static Future<Map<String, dynamic>> _authorizedGetJson({
+    required String path,
+    required String token,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'GET',
+        path: path,
+        token: token,
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap = _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        return jsonMap;
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal memuat data (HTTP ${res.statusCode}).')
+            .toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
+  static Never _throwUnauthorized(String body) {
+    String msg = 'Sesi login berakhir. Silakan masuk kembali.';
+    try {
+      final err = jsonDecode(body) as Map<String, dynamic>;
+      msg = (err['message'] ?? msg).toString();
+    } catch (_) {}
+    throw ApiFailure(message: msg, unauthorized: true);
+  }
+
+  static Map<String, dynamic> _decodeJsonOrThrow(String body, int statusCode) {
+    try {
+      return jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      throw ApiFailure(
+        message: statusCode == 404
+            ? 'Endpoint API belum ditemukan di server (404). Pastikan VPS sudah git pull & migrate.'
+            : 'Respons server tidak dikenali (HTTP $statusCode).',
       );
     }
   }

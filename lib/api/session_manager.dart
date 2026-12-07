@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
 
+import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
 
 class SalesProfile {
@@ -155,6 +156,20 @@ class SalesProfile {
 
 /// Manajemen sesi login menggunakan native SharedPreferences (Android) / UserDefaults (iOS)
 /// melalui MethodChannel ringan + fallback memori untuk unit/widget test.
+class SavedPrinterConfig {
+  final String name;
+  final String macAddress;
+  final int paperWidthMm; // 58 atau 80
+
+  const SavedPrinterConfig({
+    required this.name,
+    required this.macAddress,
+    this.paperWidthMm = 58,
+  });
+
+  bool get isConfigured => macAddress.trim().isNotEmpty;
+}
+
 class SessionManager {
   SessionManager._();
 
@@ -215,6 +230,7 @@ class SessionManager {
   static Future<void> updateProfile(
     SalesProfile profile, {
     List<MobileMenuHeader>? menus,
+    DashboardSummary? dashboard,
   }) async {
     final map = <String, dynamic>{
       ...profile.toMap(),
@@ -223,7 +239,16 @@ class SessionManager {
       map['menus_json'] =
           jsonEncode(menus.map((m) => m.toJson()).toList());
     }
+    if (dashboard != null) {
+      map['dashboard_summary_json'] = dashboard.toJsonString();
+    }
     await _writeAll(map);
+  }
+
+  static Future<DashboardSummary?> getCachedDashboardSummary() async {
+    final all = await _readAll();
+    final raw = all['dashboard_summary_json']?.toString();
+    return DashboardSummary.fromJsonString(raw);
   }
 
   static Future<List<MobileMenuHeader>> getCachedMenus() async {
@@ -249,12 +274,47 @@ class SessionManager {
     return SalesProfile.fromMap(all);
   }
 
+  static Future<SavedPrinterConfig> getSavedPrinter() async {
+    final all = await _readAll();
+    final name = (all['printer_name'] ?? '').toString().trim();
+    final mac = (all['printer_mac'] ?? '').toString().trim();
+    final rawWidth = int.tryParse((all['printer_paper_mm'] ?? '58').toString()) ?? 58;
+    return SavedPrinterConfig(
+      name: name,
+      macAddress: mac,
+      paperWidthMm: rawWidth == 80 ? 80 : 58,
+    );
+  }
+
+  static Future<void> savePrinter(SavedPrinterConfig config) async {
+    await _writeAll({
+      'printer_name': config.name.trim(),
+      'printer_mac': config.macAddress.trim(),
+      'printer_paper_mm': config.paperWidthMm == 80 ? 80 : 58,
+    });
+  }
+
+  static Future<void> clearSavedPrinter() async {
+    final current = await getSavedPrinter();
+    await _writeAll({
+      'printer_name': '',
+      'printer_mac': '',
+      'printer_paper_mm': current.paperWidthMm,
+    });
+  }
+
   static Future<void> clearSession() async {
+    // Pertahankan konfigurasi printer Bluetooth perangkat meskipun user ganti sesi login
+    final savedPrinter = await getSavedPrinter();
     _memoryFallback.clear();
     try {
       await _channel.invokeMethod<void>('clear');
     } on MissingPluginException {
       // Fallback memori
     } catch (_) {}
+
+    if (savedPrinter.isConfigured || savedPrinter.paperWidthMm != 58) {
+      await savePrinter(savedPrinter);
+    }
   }
 }

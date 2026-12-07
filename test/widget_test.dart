@@ -1,8 +1,11 @@
 import 'package:demo_erp4/api/session_manager.dart';
 import 'package:demo_erp4/main.dart';
 import 'package:demo_erp4/models/mobile_menu.dart';
+import 'package:demo_erp4/models/order_flow_models.dart';
 import 'package:demo_erp4/screens/dashboard_screen.dart';
 import 'package:demo_erp4/screens/login_screen.dart';
+import 'package:demo_erp4/screens/so_receipt_preview_screen.dart';
+import 'package:demo_erp4/services/thermal_printer_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -178,7 +181,10 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Notifikasi'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.drag(find.text('Stok voucher diterima'), const Offset(0, 300));
+    expect(find.text('Hari Ini'), findsOneWidget);
+    expect(find.text('Kemarin'), findsOneWidget);
+    expect(find.text('7 Hari'), findsOneWidget);
+    await tester.drag(find.text('Hari Ini'), const Offset(0, 300));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Menyegarkan data…'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 3000));
@@ -260,6 +266,165 @@ void main() {
     expect(find.text('Pilih jenis transaksi order'), findsOneWidget);
     expect(find.text('Buat Sales Order'), findsOneWidget);
     expect(find.text('Retur Penjualan'), findsOneWidget);
+  });
+
+  testWidgets('Order Fisik opens CustomerSearchScreen with 4-char rule and empty state',
+      (WidgetTester tester) async {
+    await SessionManager.saveLoginSession(
+      '1|testtoken',
+      const SalesProfile(
+        userId: 4,
+        userName: 'Sales Cibinong',
+        userEmail: 'sales@wahanapos.com',
+        salesId: 2,
+        salesCode: 'SLS-002',
+        salesName: 'Sales Cibinong',
+        tapName: 'TAP Cibinong',
+        clusterName: 'Cluster Bogor',
+      ),
+      menus: const [
+        MobileMenuHeader(
+          id: 1,
+          code: 'HDR_ORDER',
+          title: 'Buat Order',
+          subtitle: 'Pilih jenis order',
+          iconType: 'PRESET',
+          iconValue: 'cart',
+          details: [
+            MobileMenuDetail(
+              id: 10,
+              headerId: 1,
+              code: 'DTL_ORDER_FISIK',
+              title: 'Fisik',
+              subtitle: 'Order perdana & voucher fisik',
+              iconType: 'PRESET',
+              iconValue: 'package',
+              actionType: 'SCREEN',
+              targetKey: 'order_fisik',
+            ),
+            MobileMenuDetail(
+              id: 11,
+              headerId: 1,
+              code: 'DTL_ORDER_DEPOSIT',
+              title: 'Deposit',
+              subtitle: 'Saldo NGRS Digipos',
+              iconType: 'PRESET',
+              iconValue: 'wallet',
+            ),
+          ],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: DashboardScreen()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Buka Buat Order -> klik Fisik
+    await tester.ensureVisible(find.text('Buat Order'));
+    await tester.pump();
+    await tester.tap(find.text('Buat Order'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await tester.tap(find.text('Fisik'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Awal tampil kosong dengan ilustrasi abu-abu & petunjuk minimal 4 huruf
+    expect(find.text('Pilih Customer'), findsOneWidget);
+    expect(find.text('Cari Outlet Tujuan'), findsOneWidget);
+
+    // Ketik 3 huruf (< 4 huruf) -> tampilkan petunjuk kurang 1 karakter
+    await tester.enterText(find.byType(TextField), 'tok');
+    await tester.pump();
+    expect(
+      find.text('Ketik 1 karakter lagi untuk mulai mencari…'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('SO Receipt Preview renders grouped items & ESC/POS bytes cleanly',
+      (WidgetTester tester) async {
+    const sampleReceipt = SoSubmitResult(
+      soId: 101,
+      gdId: 201,
+      arId: 301,
+      soNumber: 'SO/202612/0101',
+      gdNumber: 'GD/202612/0201',
+      arNumber: 'AR/202612/0301',
+      orderDate: '04 Des 2026',
+      orderTime: '16:55',
+      dueDate: '11 Des 2026',
+      salesName: 'Sales Cibinong',
+      salesCode: 'SLS-002',
+      tapName: 'TAP Cibinong',
+      customerName: 'Toko Berkah Cellindo',
+      customerCode: 'CUST-001',
+      warehouseName: 'Gudang Kanvas Sales Cibinong',
+      programName: 'Promo Akhir Tahun',
+      totalItems: 2,
+      totalQty: 15,
+      normalSubtotal: 375000,
+      promoSaving: 20000,
+      grandTotal: 355000,
+      remainingCreditLimit: 4645000,
+      items: [
+        SoSubmitReceiptItem(
+          productId: 1,
+          sku: 'SA-10GB',
+          name: 'Perdana Internet 10GB',
+          typeKey: 'PERDANA',
+          typeLabel: 'Perdana',
+          quantity: 10,
+          normalUnitPrice: 25000,
+          unitPrice: 23000,
+          subtotal: 230000,
+          isPromo: true,
+          stockAfter: 40,
+        ),
+        SoSubmitReceiptItem(
+          productId: 2,
+          sku: 'VCR-5GB',
+          name: 'Voucher Fisik 5GB',
+          typeKey: 'VOUCHER',
+          typeLabel: 'Voucher',
+          quantity: 5,
+          normalUnitPrice: 25000,
+          unitPrice: 25000,
+          subtotal: 125000,
+          isPromo: false,
+          stockAfter: 35,
+        ),
+      ],
+    );
+
+    final escPosBytes = ThermalPrinterService.buildSoReceiptEscPosBytes(
+      sampleReceipt,
+      paperWidthMm: 58,
+    );
+    expect(escPosBytes.isNotEmpty, isTrue);
+
+    final shareText =
+        ThermalPrinterService.formatShareableReceiptText(sampleReceipt);
+    expect(shareText.contains('SO/202612/0101'), isTrue);
+    expect(shareText.contains('*[PERDANA]*'), isTrue);
+    expect(shareText.contains('*[VOUCHER]*'), isTrue);
+
+    await tester.pumpWidget(
+      const MaterialApp(home: SoReceiptPreviewScreen(receipt: sampleReceipt)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+
+    expect(find.text('Pratinjau & Cetak Struk'), findsOneWidget);
+    expect(find.text('PT WAHANA PUTRA YUDHA'), findsOneWidget);
+    expect(find.text('SO/202612/0101'), findsOneWidget);
+    expect(find.text('[ PERDANA ]'), findsOneWidget);
+    expect(find.text('[ VOUCHER ]'), findsOneWidget);
+    expect(find.text('Bagikan'), findsOneWidget);
+    expect(find.text('Atur & Print'), findsOneWidget);
   });
 }
 

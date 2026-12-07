@@ -6,11 +6,15 @@ import '../theme/wahana_colors.dart';
 class TargetRingView extends StatefulWidget {
   final int targetPercent;
   final int playTrigger;
+  final double size;
+  final double strokeWidth;
 
   const TargetRingView({
     super.key,
     required this.targetPercent,
     required this.playTrigger,
+    this.size = 56.0,
+    this.strokeWidth = 6.0,
   });
 
   @override
@@ -28,7 +32,7 @@ class _TargetRingViewState extends State<TargetRingView>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 900),
     );
     _curveAnim = CurvedAnimation(
       parent: _controller,
@@ -75,29 +79,34 @@ class _TargetRingViewState extends State<TargetRingView>
 
   @override
   Widget build(BuildContext context) {
-    final int clamped = widget.targetPercent.clamp(0, 100);
+    final int actualPct = widget.targetPercent < 0 ? 0 : widget.targetPercent;
+    final int clampedRing = actualPct.clamp(0, 100);
     return SizedBox(
-      width: 76.0,
-      height: 76.0,
+      width: widget.size,
+      height: widget.size,
       child: AnimatedBuilder(
         animation: _curveAnim,
         builder: (context, _) {
-          final double sweepDeg = 360.0 * (clamped / 100.0) * _curveAnim.value;
-          final int shownPct = ((sweepDeg / 360.0) * 100.0).round();
+          final double sweepDeg =
+              360.0 * (clampedRing / 100.0) * _curveAnim.value;
+          final int shownPct = (actualPct * _curveAnim.value).round();
           return Stack(
             alignment: Alignment.center,
             children: [
               Positioned.fill(
                 child: CustomPaint(
-                  painter: _TargetRingPainter(sweepDegrees: sweepDeg),
+                  painter: _TargetRingPainter(
+                    sweepDegrees: sweepDeg,
+                    strokeWidth: widget.strokeWidth,
+                  ),
                 ),
               ),
               Text(
                 '$shownPct%',
                 style: const TextStyle(
                   fontSize: 15.0,
-                  fontWeight: FontWeight.w500,
-                  color: WahanaColors.ink,
+                  fontWeight: FontWeight.w700,
+                  color: WahanaColors.textPrimary,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
@@ -110,22 +119,20 @@ class _TargetRingViewState extends State<TargetRingView>
 }
 
 class _TargetRingPainter extends CustomPainter {
-  static const double _stageSize = 80.0;
-  static const double _ringRadius = 32.0;
-  static const double _ringStroke = 9.0;
-
   final double sweepDegrees;
+  final double strokeWidth;
 
-  const _TargetRingPainter({required this.sweepDegrees});
+  const _TargetRingPainter({
+    required this.sweepDegrees,
+    required this.strokeWidth,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final double minSide = math.min(size.width, size.height);
     if (minSide <= 0) return;
 
-    final double scale = minSide / _stageSize;
-    final double strokePx = _ringStroke * scale;
-    final double radiusPx = _ringRadius * scale;
+    final double radiusPx = (minSide - strokeWidth) * 0.5;
     final Rect arcRect = Rect.fromCircle(
       center: Offset(size.width * 0.5, size.height * 0.5),
       radius: radiusPx,
@@ -134,17 +141,17 @@ class _TargetRingPainter extends CustomPainter {
     final Paint trackPaint = Paint()
       ..isAntiAlias = true
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokePx
-      ..color = WahanaColors.skeleton;
+      ..strokeWidth = strokeWidth
+      ..color = WahanaColors.ringTrack;
     canvas.drawOval(arcRect, trackPaint);
 
     if (sweepDegrees > 0.1) {
       final Paint fillPaint = Paint()
         ..isAntiAlias = true
         ..style = PaintingStyle.stroke
-        ..strokeWidth = strokePx
+        ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round
-        ..color = WahanaColors.maroon;
+        ..color = WahanaColors.primary;
       canvas.drawArc(
         arcRect,
         -math.pi / 2.0,
@@ -157,7 +164,8 @@ class _TargetRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TargetRingPainter oldDelegate) {
-    return oldDelegate.sweepDegrees != sweepDegrees;
+    return oldDelegate.sweepDegrees != sweepDegrees ||
+        oldDelegate.strokeWidth != strokeWidth;
   }
 }
 

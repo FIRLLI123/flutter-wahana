@@ -1,19 +1,25 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../api/session_manager.dart';
+import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
+import '../models/order_flow_models.dart';
 import '../theme/wahana_colors.dart';
+import '../widgets/dashboard_home_components.dart';
 import '../widgets/dots_loading_view.dart';
 import '../widgets/dynamic_menu_icon.dart';
 import '../widgets/glass_tab_bar.dart';
+import '../widgets/gradient_tile_menu_icon.dart';
 import '../widgets/neu_box.dart';
-import '../widgets/sales_chart_view.dart';
+import '../widgets/printer_settings_sheet.dart';
 import '../widgets/skeleton_view.dart';
 import '../widgets/slime_refresh_view.dart';
 import '../widgets/target_ring_view.dart';
 import '../widgets/wahana_icons.dart';
+import 'customer_search_screen.dart';
 import 'login_screen.dart';
 
 /// Port 1:1 dari DashboardActivity.java & activity_dashboard.xml:
@@ -34,19 +40,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const int _skeletonDurationMs = 1800;
-  static const int _todayPcsSold = 49;
-  static const int _todayOmzet = 1250000;
-  static const int _targetOmzet = 1500000;
-  static const List<double> _weeklyOmzet = [
-    780000.0,
-    945000.0,
-    1200000.0,
-    1500000.0,
-    1320000.0,
-    900000.0,
-    1250000.0,
-  ];
+  static const int _loadTimeoutMs = 10000;
 
   final ScrollController _scrollController = ScrollController();
 
@@ -61,12 +55,30 @@ class _DashboardScreenState extends State<DashboardScreen>
     clusterName: '-',
   );
   List<MobileMenuHeader> _menus = MobileMenuHeader.defaultFallbackMenus();
+  DashboardSummary? _summary;
+  bool _loadingDashboard = true;
+  bool _loadFailed = false;
+  int _counterFromAmount = 0;
+  int _counterToAmount = 0;
 
   int _activeTab = 0;
   bool _skeletonDone = false;
   bool _appResumed = true;
   int _homePlayTrigger = 0;
   int _statsPlayTrigger = 0;
+
+  // State Tab Notifikasi (Aktivitas Sales: Hari Ini, Kemarin, 7 Hari)
+  String _activityFilter = 'today'; // 'today' | 'yesterday' | '7days'
+  bool _loadingActivities = false;
+  int _actCountToday = 0;
+  int _actCountYesterday = 0;
+  int _actCountSevenDays = 0;
+  List<SalesActivityItem> _activities = const [];
+
+  SavedPrinterConfig _savedPrinter = const SavedPrinterConfig(
+    name: '',
+    macAddress: '',
+  );
 
   Timer? _skeletonTimer;
   late final AnimationController _tabEnterController;
@@ -98,7 +110,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     _counterController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1600),
+      duration: const Duration(milliseconds: 700),
     );
     _counterAnim = CurvedAnimation(
       parent: _counterController,
@@ -108,8 +120,81 @@ class _DashboardScreenState extends State<DashboardScreen>
     _initializeSessionAndProfile();
 
     _skeletonTimer = Timer(
-      const Duration(milliseconds: _skeletonDurationMs),
-      _finishSkeleton,
+      const Duration(milliseconds: _loadTimeoutMs),
+      () {
+        if (!mounted) return;
+        if (_loadingDashboard && _summary == null) {
+          setState(() {
+            _loadingDashboard = false;
+            _skeletonDone = true;
+            _loadFailed = true;
+          });
+        }
+      },
+    );
+  }
+
+  void _animateCounterTo(int newTarget, {required bool isRefresh}) {
+    final bool disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final int currentDisplayed =
+        (_counterFromAmount + (_counterToAmount - _counterFromAmount) * _counterAnim.value)
+            .round();
+    _counterFromAmount = isRefresh ? currentDisplayed : 0;
+    _counterToAmount = newTarget;
+    _counterController.duration = Duration(milliseconds: isRefresh ? 400 : 700);
+    if (disableAnimations) {
+      _counterController.value = 1.0;
+    } else {
+      _counterController.forward(from: 0.0);
+    }
+  }
+
+  void _showRefreshFailedSnackBar() {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Gagal memperbarui',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13.0, color: WahanaColors.white),
+              ),
+            ),
+            const SizedBox(width: 8.0),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                messenger.hideCurrentSnackBar();
+                unawaited(_refreshFromServer());
+              },
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6.0, vertical: 2.0),
+                child: Text(
+                  'Coba lagi',
+                  style: TextStyle(
+                    fontSize: 13.0,
+                    fontWeight: FontWeight.w700,
+                    color: WahanaColors.accent,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: WahanaColors.cardDark,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(18.0, 0.0, 18.0, 86.0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14.0),
+        ),
+        duration: const Duration(seconds: 4),
+      ),
     );
   }
 
@@ -124,23 +209,65 @@ class _DashboardScreenState extends State<DashboardScreen>
     final SalesProfile cached = await SessionManager.getCachedProfile();
     final List<MobileMenuHeader> cachedMenus =
         await SessionManager.getCachedMenus();
+    final SavedPrinterConfig savedPrinter =
+        await SessionManager.getSavedPrinter();
+    final DashboardSummary? cachedSummary =
+        await SessionManager.getCachedDashboardSummary();
     if (!mounted) return;
+
+    final bool hasCache = cachedSummary != null;
     setState(() {
       _profile = cached;
       _menus = cachedMenus;
+      _savedPrinter = savedPrinter;
+      if (hasCache) {
+        _summary = cachedSummary;
+        _loadingDashboard = false;
+        _skeletonDone = true;
+        _loadFailed = false;
+        _homePlayTrigger++;
+      }
     });
+    if (hasCache) {
+      _animateCounterTo(cachedSummary.salesTodayAmount, isRefresh: false);
+    }
 
     try {
       final MeSyncResult sync = await ApiClient.fetchMeWithMenus(token);
       if (!mounted) return;
-      await SessionManager.updateProfile(sync.profile, menus: sync.menus);
+      final DashboardSummary resolvedSummary = sync.dashboard ??
+          DashboardSummary(
+            companyName: WahanaStrings.tagline,
+            salesName: sync.profile.salesName,
+            salesCode: sync.profile.salesCode,
+            clusterName: sync.profile.clusterName,
+          );
+      await SessionManager.updateProfile(
+        sync.profile,
+        menus: sync.menus,
+        dashboard: resolvedSummary,
+      );
       if (!mounted) return;
+      final bool wasLoaded = _summary != null;
+      _skeletonTimer?.cancel();
       setState(() {
         _profile = sync.profile;
         if (sync.menus != null) {
           _menus = sync.menus!;
         }
+        _summary = resolvedSummary;
+        _loadingDashboard = false;
+        _skeletonDone = true;
+        _loadFailed = false;
+        if (!wasLoaded) {
+          _homePlayTrigger++;
+        }
       });
+      _animateCounterTo(
+        resolvedSummary.salesTodayAmount,
+        isRefresh: wasLoaded,
+      );
+      unawaited(_loadSalesActivities(_activityFilter, silent: true));
     } on ApiFailure catch (err) {
       if (!mounted) return;
       if (err.unauthorized) {
@@ -154,15 +281,35 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         );
         _navigateToLogin();
+        return;
+      }
+      _skeletonTimer?.cancel();
+      if (_summary != null) {
+        _showRefreshFailedSnackBar();
+      } else {
+        setState(() {
+          _loadingDashboard = false;
+          _skeletonDone = true;
+          _loadFailed = true;
+        });
       }
     } catch (_) {
-      // Pertahankan data sesi lokal apabila koneksi sedang tidak stabil
+      if (!mounted) return;
+      _skeletonTimer?.cancel();
+      if (_summary != null) {
+        _showRefreshFailedSnackBar();
+      } else {
+        setState(() {
+          _loadingDashboard = false;
+          _skeletonDone = true;
+          _loadFailed = true;
+        });
+      }
     }
   }
 
-  /// Swipe refresh: sinkron ulang profil + menu dari server.
-  /// Mengembalikan true bila berhasil, false bila offline (data lokal dipertahankan).
-  Future<bool> _refreshFromServer() async {
+  /// Muat ulang profil, menu, dan ringkasan dashboard dari server.
+  Future<bool> _refreshFromServer({bool silent = false}) async {
     final String? token = await SessionManager.getToken();
     if (!mounted) return false;
     if (token == null) {
@@ -170,16 +317,39 @@ class _DashboardScreenState extends State<DashboardScreen>
       return false;
     }
 
+    if (!silent && _summary == null) {
+      setState(() {
+        _loadingDashboard = true;
+        _loadFailed = false;
+      });
+    }
+
     try {
       final MeSyncResult sync = await ApiClient.fetchMeWithMenus(token);
       if (!mounted) return false;
-      await SessionManager.updateProfile(sync.profile, menus: sync.menus);
+      final DashboardSummary resolvedSummary = sync.dashboard ??
+          DashboardSummary(
+            companyName: WahanaStrings.tagline,
+            salesName: sync.profile.salesName,
+            salesCode: sync.profile.salesCode,
+            clusterName: sync.profile.clusterName,
+          );
+      await SessionManager.updateProfile(
+        sync.profile,
+        menus: sync.menus,
+        dashboard: resolvedSummary,
+      );
       if (!mounted) return false;
+      final bool hadSummary = _summary != null;
       setState(() {
         _profile = sync.profile;
         if (sync.menus != null) {
           _menus = sync.menus!;
         }
+        _summary = resolvedSummary;
+        _loadingDashboard = false;
+        _skeletonDone = true;
+        _loadFailed = false;
         if (_activeTab == 0) {
           _homePlayTrigger++;
         } else if (_activeTab == 1) {
@@ -187,7 +357,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         }
       });
       if (_activeTab == 0) {
-        _counterController.forward(from: 0.0);
+        _animateCounterTo(
+          resolvedSummary.salesTodayAmount,
+          isRefresh: hadSummary,
+        );
+      } else if (_activeTab == 2) {
+        await _loadSalesActivities(_activityFilter, silent: true);
       }
       return true;
     } on ApiFailure catch (err) {
@@ -203,19 +378,35 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         );
         _navigateToLogin();
+        return false;
+      }
+      if (!silent) {
+        if (_summary != null) {
+          _showRefreshFailedSnackBar();
+        } else {
+          setState(() {
+            _loadingDashboard = false;
+            _skeletonDone = true;
+            _loadFailed = true;
+          });
+        }
       }
       return false;
     } catch (_) {
+      if (!mounted) return false;
+      if (!silent) {
+        if (_summary != null) {
+          _showRefreshFailedSnackBar();
+        } else {
+          setState(() {
+            _loadingDashboard = false;
+            _skeletonDone = true;
+            _loadFailed = true;
+          });
+        }
+      }
       return false;
     }
-  }
-
-  void _finishSkeleton() {
-    if (!mounted) return;
-    setState(() {
-      _skeletonDone = true;
-    });
-    _showTabContent(_activeTab, animate: true);
   }
 
   void _showTabContent(int index, {required bool animate}) {
@@ -235,6 +426,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
     });
 
+    if (index == 2) {
+      unawaited(_loadSalesActivities(_activityFilter));
+    }
+
     if (animate && !disableAnimations) {
       _tabEnterController.forward(from: 0.0);
     } else {
@@ -250,6 +445,17 @@ class _DashboardScreenState extends State<DashboardScreen>
     } else {
       _counterController.stop();
     }
+  }
+
+  Future<void> _openPrinterSettings() async {
+    final updated = await PrinterSettingsSheet.show(
+      context,
+      salesName: _profile.salesName,
+    );
+    if (!mounted) return;
+    final latest = updated ?? await SessionManager.getSavedPrinter();
+    if (!mounted) return;
+    setState(() => _savedPrinter = latest);
   }
 
   Future<void> _openChangePasswordSheet() async {
@@ -359,11 +565,71 @@ class _DashboardScreenState extends State<DashboardScreen>
     return 'Rp ${amount < 0 ? '-' : ''}$sb';
   }
 
+  Future<void> _confirmLogoutDialog() async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: WahanaColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18.0),
+        ),
+        title: const Text(
+          'Keluar dari akun?',
+          style: TextStyle(
+            fontSize: 17.0,
+            fontWeight: FontWeight.w700,
+            color: WahanaColors.textPrimary,
+          ),
+        ),
+        content: const Text(
+          'Sesi Anda akan dihapus dan Anda perlu masuk kembali untuk melanjutkan.',
+          style: TextStyle(
+            fontSize: 13.5,
+            color: WahanaColors.textSecondary,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Batal',
+              style: TextStyle(
+                color: WahanaColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: WahanaColors.primary,
+              foregroundColor: WahanaColors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10.0),
+              ),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Keluar',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _performLogout();
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bool resumed = state == AppLifecycleState.resumed;
     if (_appResumed != resumed && mounted) {
       setState(() => _appResumed = resumed);
+      if (resumed) {
+        unawaited(_refreshFromServer(silent: true));
+      }
     }
   }
 
@@ -380,45 +646,110 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   Widget build(BuildContext context) {
     final bool homeHostActive =
-        _appResumed && _skeletonDone && _activeTab == 0;
+        _appResumed && !_loadingDashboard && _summary != null && _activeTab == 0;
+    final bool isHomeTab = _activeTab == 0;
+    final double bottomInset = MediaQuery.paddingOf(context).bottom;
+    final int unreadCount = _summary?.unreadNotifCount ?? _actCountToday;
 
-    return Scaffold(
-      backgroundColor: WahanaColors.bg,
-      body: SafeArea(
-        child: Column(
+    final SystemUiOverlayStyle overlayStyle = isHomeTab
+        ? const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+          )
+        : const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
+          );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: WahanaColors.background,
+        body: Stack(
           children: [
-            Expanded(
-              child: SlimeRefreshView(
-                enabled: _skeletonDone,
-                scrollController: _scrollController,
-                onRefresh: _refreshFromServer,
-                padding: const EdgeInsets.fromLTRB(8.0, 0.0, 8.0, 12.0),
-                child: !_skeletonDone
-                    ? const SkeletonView()
-                    : AnimatedBuilder(
-                        animation: _tabEnterController,
-                        builder: (context, child) {
-                          return Opacity(
-                            opacity: _tabFadeAnim.value.clamp(0.0, 1.0),
-                            child: Transform.translate(
-                              offset: _tabSlideAnim.value,
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: _buildActiveTab(homeHostActive),
+            if (isHomeTab)
+              Positioned.fill(
+                child: Column(
+                  children: [
+                    DashboardMaroonHeader(
+                      companyName: _summary?.companyName ?? WahanaStrings.tagline,
+                      onLogoutTap: _confirmLogoutDialog,
+                    ),
+                    Expanded(
+                      child: SlimeRefreshView(
+                        enabled: _skeletonDone,
+                        scrollController: _scrollController,
+                        onRefresh: _refreshFromServer,
+                        padding: EdgeInsets.only(bottom: bottomInset + 96.0),
+                        child: AnimatedBuilder(
+                          animation: _tabEnterController,
+                          builder: (context, child) {
+                            return Opacity(
+                              opacity: _tabFadeAnim.value.clamp(0.0, 1.0),
+                              child: Transform.translate(
+                                offset: _tabSlideAnim.value,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: _buildHomeTab(homeHostActive),
+                        ),
                       ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Positioned.fill(
+                child: SafeArea(
+                  bottom: false,
+                  child: SlimeRefreshView(
+                    enabled: _skeletonDone,
+                    scrollController: _scrollController,
+                    onRefresh: _refreshFromServer,
+                    padding: EdgeInsets.fromLTRB(
+                      8.0,
+                      0.0,
+                      8.0,
+                      bottomInset + 96.0,
+                    ),
+                    child: !_skeletonDone
+                        ? const SkeletonView()
+                        : AnimatedBuilder(
+                            animation: _tabEnterController,
+                            builder: (context, child) {
+                              return Opacity(
+                                opacity: _tabFadeAnim.value.clamp(0.0, 1.0),
+                                child: Transform.translate(
+                                  offset: _tabSlideAnim.value,
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: _buildActiveTab(homeHostActive),
+                          ),
+                  ),
+                ),
               ),
-            ),
-            GlassTabBar(
-              selectedIndex: _activeTab,
-              onTabSelected: (idx) {
-                if (_skeletonDone) {
-                  _showTabContent(idx, animate: true);
-                } else {
-                  setState(() => _activeTab = idx);
-                }
-              },
+
+            // Tab bar mengambang di atas isi
+            Positioned(
+              left: 13.0,
+              right: 13.0,
+              bottom: bottomInset + 8.0,
+              child: GlassTabBar(
+                selectedIndex: _activeTab,
+                unreadNotifCount: unreadCount,
+                onTabSelected: (idx) {
+                  if (_skeletonDone) {
+                    _showTabContent(idx, animate: true);
+                  } else {
+                    setState(() => _activeTab = idx);
+                  }
+                },
+              ),
             ),
           ],
         ),
@@ -442,455 +773,410 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   // ==================== TAB 0: BERANDA ====================
   Widget _buildHomeTab(bool homeHostActive) {
-    final int omzetPercent = _targetOmzet <= 0
-        ? 0
-        : ((_todayOmzet * 100.0) / _targetOmzet).round().clamp(0, 100);
-    final String targetStatusText = _todayOmzet >= _targetOmzet
-        ? WahanaStrings.targetReached
-        : 'Kurang ${_formatRupiah(_targetOmzet - _todayOmzet)}';
-    final String targetFromText = 'dari target ${_formatRupiah(_targetOmzet)}';
+    // Memuat tanpa cache -> tampilkan skeleton khusus (header & tab bar tetap normal)
+    if (_loadingDashboard && _summary == null) {
+      return const DashboardHomeSkeleton();
+    }
 
-    const List<String> dayLabels = [
-      'Rab',
-      'Kam',
-      'Jum',
-      'Sab',
-      'Min',
-      'Sen',
-      'Sel',
-    ];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // 1. Header Brand Ringkas + Tombol Keluar
-        Padding(
-          padding: const EdgeInsets.only(left: 14.0, top: 10.0, right: 2.0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 8.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text(
-                        WahanaStrings.appName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 19.0,
-                          fontWeight: FontWeight.w500,
-                          color: WahanaColors.ink,
-                        ),
-                      ),
-                      SizedBox(height: 1.0),
-                      Text(
-                        WahanaStrings.tagline,
-                        style: TextStyle(
-                          fontSize: 11.0,
-                          color: WahanaColors.textSecondary,
-                        ),
-                      ),
-                    ],
+    // Gagal memuat tanpa cache -> kartu error + menu tetap bisa dipakai
+    if (_loadFailed && _summary == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18.0, 12.0, 18.0, 0.0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: WahanaColors.card,
+                borderRadius: BorderRadius.circular(16.0),
+                boxShadow: const [
+                  BoxShadow(
+                    color: WahanaColors.cardShadow,
+                    blurRadius: 10.0,
+                    offset: Offset(0.0, 3.0),
                   ),
-                ),
+                ],
               ),
-              NeuBox(
-                style: NeuStyle.raised,
-                radius: 18.0,
-                width: 70.0,
-                height: 70.0,
-                interactive: true,
-                semanticLabel: WahanaStrings.logout,
-                alignment: Alignment.center,
-                onTap: _performLogout,
-                child: const WahanaIcon(
-                  WahanaIconType.logout,
-                  size: 20.0,
-                  color: WahanaColors.maroon,
-                ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 18.0,
+                vertical: 20.0,
               ),
-            ],
-          ),
-        ),
-
-        // 2.1 Kartu Penjualan Terpadu (Identitas Sales + Omzet + Grafik 7 Hari)
-        NeuBox(
-          style: NeuStyle.dark,
-          radius: 24.0,
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
-                    flex: 0,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150.0),
-                      child: Text(
-                        _profile.salesName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.0,
-                          fontWeight: FontWeight.w500,
-                          color: WahanaColors.white,
-                        ),
-                      ),
+                  const Text(
+                    'Data tidak bisa dimuat',
+                    style: TextStyle(
+                      fontSize: 15.0,
+                      fontWeight: FontWeight.w700,
+                      color: WahanaColors.textPrimary,
                     ),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6.0),
-                    child: Text(
-                      '•',
+                  const SizedBox(height: 4.0),
+                  const Text(
+                    'Periksa koneksi internet Anda lalu coba lagi.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: WahanaColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12.0),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: WahanaColors.primary,
+                      side: const BorderSide(
+                        color: WahanaColors.primary,
+                        width: 1.4,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10.0),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20.0,
+                        vertical: 10.0,
+                      ),
+                    ),
+                    onPressed: () => unawaited(_refreshFromServer()),
+                    child: const Text(
+                      'Coba lagi',
                       style: TextStyle(
-                        fontSize: 12.0,
-                        color: WahanaColors.chartLine,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      _profile.salesCode,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11.0,
-                        fontWeight: FontWeight.w500,
-                        color: WahanaColors.chartLine,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6.0),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8.0,
-                      vertical: 2.0,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0x1CFFFFFF),
-                      borderRadius: BorderRadius.circular(10.0),
-                      border: Border.all(
-                        color: const Color(0x2EFFFFFF),
-                        width: 1.0,
-                      ),
-                    ),
-                    child: Text(
-                      _profile.formattedClusterLabel,
-                      style: const TextStyle(
-                        fontSize: 10.0,
-                        fontWeight: FontWeight.w500,
-                        color: WahanaColors.cardDarkCaption,
+                        fontSize: 13.0,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 ],
               ),
-              Container(
-                height: 1.0,
-                margin: const EdgeInsets.only(top: 9.0, bottom: 8.0),
-                color: const Color(0x1FFFFFFF),
-              ),
-              AnimatedBuilder(
-                animation: _counterAnim,
-                builder: (context, _) {
-                  final double f = _counterAnim.value;
-                  final int curPcs = (_todayPcsSold * f).round();
-                  final int curOmzet = (_todayOmzet * f).round();
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              WahanaStrings.salesToday,
-                              style: TextStyle(
-                                fontSize: 11.0,
-                                color: WahanaColors.cardDarkCaption,
-                              ),
-                            ),
-                          ),
-                          Text(
-                            '$curPcs pcs terjual',
-                            style: const TextStyle(
-                              fontSize: 11.0,
-                              color: WahanaColors.cardDarkCaption,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2.0),
-                      Text(
-                        _formatRupiah(curOmzet),
-                        style: const TextStyle(
-                          fontSize: 26.0,
-                          fontWeight: FontWeight.w500,
-                          color: WahanaColors.white,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 6.0),
-              SalesChartView(
-                values: _weeklyOmzet,
-                playTrigger: _homePlayTrigger,
-                hostActive: homeHostActive,
-              ),
-              const SizedBox(height: 4.0),
-              Row(
-                children: List<Widget>.generate(7, (i) {
-                  TextAlign align = TextAlign.center;
-                  if (i == 0) align = TextAlign.left;
-                  if (i == 6) align = TextAlign.right;
-                  return Expanded(
-                    child: Text(
-                      dayLabels[i],
-                      textAlign: align,
-                      style: const TextStyle(
-                        fontSize: 11.0,
-                        color: WahanaColors.cardDarkCaption,
-                      ),
-                    ),
-                  );
-                }),
-              ),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: 14.0),
+          ..._buildDynamicMenuSection(),
+        ],
+      );
+    }
 
-        // 2.2 Target Hari Ini
-        const Padding(
-          padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 2.0),
-          child: Text(
-            WahanaStrings.targetToday,
-            style: TextStyle(
-              fontSize: 17.0,
-              fontWeight: FontWeight.w500,
-              color: WahanaColors.ink,
+    final DashboardSummary summary = _summary ??
+        DashboardSummary(
+          companyName: WahanaStrings.tagline,
+          salesName: _profile.salesName,
+          salesCode: _profile.salesCode,
+          clusterName: _profile.clusterName,
+        );
+
+    final String effectiveSalesName =
+        summary.salesName.trim().isNotEmpty && summary.salesName != '-'
+            ? summary.salesName
+            : _profile.salesName;
+    final String effectiveSalesCode =
+        summary.salesCode.trim().isNotEmpty && summary.salesCode != '-'
+            ? summary.salesCode
+            : _profile.salesCode;
+    final String effectiveClusterLabel =
+        summary.clusterName.trim().isNotEmpty && summary.clusterName != '-'
+            ? (summary.clusterName.toLowerCase().startsWith('cluster ')
+                ? summary.clusterName
+                : 'Cluster ${summary.clusterName}')
+            : _profile.formattedClusterLabel;
+
+    const int menuDelayStart = 180;
+    const int recentDelayStart = 300;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Kartu Penjualan Hari Ini
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18.0, 12.0, 18.0, 0.0),
+          child: DashboardSectionStagger(
+            delayMs: 0,
+            playTrigger: _homePlayTrigger,
+            child: AnimatedBuilder(
+              animation: _counterAnim,
+              builder: (context, _) {
+                final int shownAmount = (_counterFromAmount +
+                        (_counterToAmount - _counterFromAmount) *
+                            _counterAnim.value)
+                    .round();
+                return DashboardHeroSalesCard(
+                  salesName: effectiveSalesName,
+                  salesCode: effectiveSalesCode,
+                  clusterLabel: effectiveClusterLabel,
+                  displayedAmount: shownAmount,
+                  actualAmount: summary.salesTodayAmount,
+                  qtySold: summary.salesTodayQty,
+                  chartValues: summary.chartValues,
+                  chartLabels: summary.chartDayLabels,
+                  playTrigger: _homePlayTrigger,
+                  hostActive: homeHostActive,
+                );
+              },
             ),
           ),
         ),
-        NeuBox(
-          style: NeuStyle.raised,
-          radius: 18.0,
-          padding: const EdgeInsets.all(14.0),
-          child: Row(
-            children: [
-              TargetRingView(
-                targetPercent: omzetPercent,
-                playTrigger: _homePlayTrigger,
+
+        // 2. Kartu Target Hari Ini
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18.0, 10.0, 18.0, 0.0),
+          child: DashboardSectionStagger(
+            delayMs: 60,
+            playTrigger: _homePlayTrigger,
+            child: DashboardTargetCard(
+              summary: summary,
+              playTrigger: _homePlayTrigger,
+            ),
+          ),
+        ),
+
+        // 3. Banner Bergerak (Stok Menipis & Info Promo, gaya image.png)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18.0, 10.0, 18.0, 0.0),
+          child: DashboardSectionStagger(
+            delayMs: 120,
+            playTrigger: _homePlayTrigger,
+            child: DashboardLowStockBanner(
+              items: summary.lowStock,
+              playTrigger: _homePlayTrigger,
+              hostActive: homeHostActive,
+              onTap: () => _showComingSoonToast('Stok Sales'),
+            ),
+          ),
+        ),
+
+        // 4. Judul & Grid Menu Dinamis (4 kolom, mengikuti mobile-menus web + ikon bergambar)
+        const SizedBox(height: 14.0),
+        ..._buildDynamicMenuSection(baseDelayMs: menuDelayStart),
+
+        // 5. Judul & Daftar Transaksi Terakhir
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18.0, 14.0, 18.0, 8.0),
+          child: DashboardSectionStagger(
+            delayMs: recentDelayStart,
+            playTrigger: _homePlayTrigger,
+            child: const Text(
+              WahanaStrings.recentTransactions,
+              style: TextStyle(
+                fontSize: 18.0,
+                fontWeight: FontWeight.w700,
+                color: WahanaColors.textPrimary,
               ),
-              const SizedBox(width: 14.0),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      targetStatusText,
-                      style: const TextStyle(
-                        fontSize: 14.0,
-                        fontWeight: FontWeight.w500,
-                        color: WahanaColors.ink,
-                      ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18.0),
+          child: DashboardSectionStagger(
+            delayMs: recentDelayStart + 40,
+            playTrigger: _homePlayTrigger,
+            child: summary.recentTransactions.isEmpty
+                ? Container(
+                    height: 48.0,
+                    decoration: BoxDecoration(
+                      color: WahanaColors.card,
+                      borderRadius: BorderRadius.circular(14.0),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: WahanaColors.cardShadow,
+                          blurRadius: 8.0,
+                          offset: Offset(0.0, 2.0),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2.0),
-                    Text(
-                      targetFromText,
-                      style: const TextStyle(
-                        fontSize: 12.0,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 14.0),
+                    child: const Text(
+                      'Belum ada transaksi hari ini',
+                      style: TextStyle(
+                        fontSize: 14.0,
+                        fontWeight: FontWeight.w400,
                         color: WahanaColors.textSecondary,
                       ),
                     ),
-                  ],
-                ),
-              ),
-            ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (int i = 0;
+                          i < summary.recentTransactions.length;
+                          i++) ...[
+                        if (i > 0) const SizedBox(height: 8.0),
+                        DashboardRecentTransactionTile(
+                          item: summary.recentTransactions[i],
+                          onTap: () => _showComingSoonToast('Riwayat Penjualan'),
+                        ),
+                      ],
+                    ],
+                  ),
           ),
-        ),
-
-        // 2.4 Banner otomatis (2 slide, geser tiap 3.500 ms)
-        NeuBox(
-          style: NeuStyle.raised,
-          radius: 18.0,
-          margin: const EdgeInsets.only(top: 2.0),
-          padding: EdgeInsets.zero,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18.0),
-            child: _AutoSlidingBanner(active: homeHostActive),
-          ),
-        ),
-
-        // 2.5 Menu Dinamis dari Database (Header + opsional Detail Sub-Menu)
-        ..._buildDynamicMenuSection(),
-
-        // Transaksi Terakhir
-        const Padding(
-          padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 4.0),
-          child: Text(
-            'Transaksi terakhir',
-            style: TextStyle(
-              fontSize: 17.0,
-              fontWeight: FontWeight.w500,
-              color: WahanaColors.ink,
-            ),
-          ),
-        ),
-        _buildInfoRowCard(
-          title: 'Perdana internet × 2',
-          subtitle: 'Tunai • 14.10',
-          trailing: 'Rp 50.000',
-          trailingColor: WahanaColors.ink,
-        ),
-        _buildInfoRowCard(
-          title: 'Voucher internet × 3',
-          subtitle: 'Tunai • 13.42',
-          trailing: 'Rp 45.000',
-          trailingColor: WahanaColors.ink,
-        ),
-        _buildInfoRowCard(
-          title: 'Orbit × 1',
-          subtitle: 'Tunai • 11.05',
-          trailing: 'Rp 350.000',
-          trailingColor: WahanaColors.ink,
         ),
       ],
     );
   }
 
-  List<Widget> _buildDynamicMenuSection() {
+  List<Widget> _buildDynamicMenuSection({int baseDelayMs = 180}) {
     if (_menus.isEmpty) {
       return const [];
     }
 
     final List<Widget> widgets = <Widget>[
-      const Padding(
-        padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 2.0),
-        child: Text(
-          WahanaStrings.menuTitle,
-          style: TextStyle(
-            fontSize: 17.0,
-            fontWeight: FontWeight.w500,
-            color: WahanaColors.ink,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18.0, 0.0, 18.0, 8.0),
+        child: DashboardSectionStagger(
+          delayMs: baseDelayMs,
+          playTrigger: _homePlayTrigger,
+          child: const Text(
+            WahanaStrings.menuTitle,
+            style: TextStyle(
+              fontSize: 18.0,
+              fontWeight: FontWeight.w700,
+              color: WahanaColors.textPrimary,
+            ),
           ),
         ),
       ),
     ];
 
-    // Bagi per baris maksimal 3 kartu dengan posisi simetris di tengah
-    for (int i = 0; i < _menus.length; i += 3) {
-      final int end = (i + 3 < _menus.length) ? i + 3 : _menus.length;
+    // Susun grid 4 kolom rapi, tinggi tombol mengikuti isi (aman sampai font 130%)
+    final List<Widget> rows = <Widget>[];
+    for (int i = 0; i < _menus.length; i += 4) {
+      final int end = (i + 4 < _menus.length) ? i + 4 : _menus.length;
       final List<MobileMenuHeader> rowItems = _menus.sublist(i, end);
 
-      List<Widget> rowChildren;
-      if (rowItems.length == 3) {
-        rowChildren = [
-          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[0])),
-          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[1])),
-          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[2])),
-        ];
-      } else if (rowItems.length == 2) {
-        rowChildren = [
-          const Spacer(flex: 1),
-          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[0])),
-          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[1])),
-          const Spacer(flex: 1),
-        ];
-      } else {
-        rowChildren = [
-          const Spacer(flex: 2),
-          Expanded(flex: 2, child: _buildDynamicMenuCard(rowItems[0])),
-          const Spacer(flex: 2),
-        ];
+      final List<Widget> cells = <Widget>[];
+      for (int c = 0; c < 4; c++) {
+        if (c > 0) cells.add(const SizedBox(width: 8.0));
+        if (c < rowItems.length) {
+          final int globalIndex = i + c;
+          cells.add(
+            Expanded(
+              child: DashboardSectionStagger(
+                delayMs: baseDelayMs + 40 + globalIndex * 30,
+                playTrigger: _homePlayTrigger,
+                child: _buildDynamicMenuCard(
+                  rowItems[c],
+                  menuIndex: globalIndex,
+                ),
+              ),
+            ),
+          );
+        } else {
+          cells.add(const Expanded(child: SizedBox.shrink()));
+        }
       }
 
-      widgets.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2.0),
-          child: Row(children: rowChildren),
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 8.0));
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: cells,
         ),
       );
     }
 
+    widgets.add(
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        ),
+      ),
+    );
+
     return widgets;
   }
 
-  Widget _buildDynamicMenuCard(MobileMenuHeader menu) {
+  Widget _buildDynamicMenuCard(MobileMenuHeader menu, {int menuIndex = 0}) {
     final bool locked = !menu.isEnabled;
+    final bool narrowScreen = MediaQuery.sizeOf(context).width < 360.0;
 
     return Opacity(
-      opacity: locked ? 0.62 : 1.0,
-      child: NeuBox(
-        style: NeuStyle.raised,
-        radius: 18.0,
-        customDepth: 4.0,
-        height: 102.0,
-        interactive: true,
+      opacity: locked ? 0.58 : 1.0,
+      child: SpringPressable(
         semanticLabel: menu.title,
-        padding: const EdgeInsets.symmetric(horizontal: 4.0),
-        alignment: Alignment.center,
         onTap: () => _onHeaderMenuTapped(menu),
-        child: Stack(
-          clipBehavior: Clip.none,
-          alignment: Alignment.center,
-          children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DynamicMenuIcon(
-                  iconType: menu.iconType,
-                  iconValue: menu.iconValue,
-                  resolvedSvgPath: menu.resolvedSvgPath,
-                  size: 24.0,
-                  color: locked
-                      ? WahanaColors.textSecondary
-                      : WahanaColors.maroon,
+        child: Container(
+          height: 92.0,
+          decoration: BoxDecoration(
+            color: WahanaColors.card,
+            borderRadius: BorderRadius.circular(14.0),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1A252938), // textPrimary alpha 10%
+                blurRadius: 6.0,
+                offset: Offset(0.0, 2.0),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(4.0, 10.0, 4.0, 4.0),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              Positioned.fill(
+                child: Column(
+                  mainAxisSize: MainAxisSize.max,
+                  mainAxisAlignment: MainAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    GradientTileEntrance(
+                      delayMs: 120 + menuIndex * 45,
+                      shouldAnimate: _homePlayTrigger <= 1,
+                      child: GradientTileMenuIcon(
+                        iconType: menu.iconType,
+                        iconValue: menu.iconValue,
+                        resolvedSvgPath: menu.resolvedSvgPath,
+                        menuCode: menu.code,
+                        menuTitle: menu.title,
+                        tileSize: 44.0,
+                        glyphSize: 28.0,
+                      ),
+                    ),
+                    const SizedBox(height: 6.0),
+                    Expanded(
+                      child: Text(
+                        menu.title,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: narrowScreen ? 10.2 : 11.5,
+                          fontWeight: FontWeight.w500,
+                          height: 1.14,
+                          color: locked
+                              ? WahanaColors.textSecondary
+                              : WahanaColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6.0),
-                Text(
-                  menu.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.0,
-                    color: locked
-                        ? WahanaColors.textSecondary
-                        : WahanaColors.ink,
-                  ),
-                ),
-              ],
-            ),
-            if (menu.badgeText != null && menu.badgeText!.isNotEmpty)
-              Positioned(
-                top: -12.0,
-                right: 2.0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5.0,
-                    vertical: 1.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: WahanaColors.maroon,
-                    borderRadius: BorderRadius.circular(8.0),
-                  ),
-                  child: Text(
-                    menu.badgeText!,
-                    style: const TextStyle(
-                      fontSize: 8.0,
-                      fontWeight: FontWeight.w700,
-                      color: WahanaColors.white,
+              ),
+              if (menu.badgeText != null && menu.badgeText!.isNotEmpty)
+                Positioned(
+                  top: -6.0,
+                  right: 0.0,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5.0,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: WahanaColors.badge,
+                      borderRadius: BorderRadius.circular(8.0),
+                    ),
+                    child: Text(
+                      menu.badgeText!,
+                      style: const TextStyle(
+                        fontSize: 8.0,
+                        fontWeight: FontWeight.w700,
+                        color: WahanaColors.white,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -949,18 +1235,101 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  void _executeMenuAction({
+  Future<void> _executeMenuAction({
     required String title,
     required String actionType,
     String? targetKey,
     String? customMessage,
-  }) {
-    // Router modul internal berdasarkan targetKey akan ditambahkan di sini seiring modul selesai.
+  }) async {
+    final String cleanKey = (targetKey ?? '').trim().toLowerCase();
+    final String cleanTitle = title.trim().toLowerCase();
+
+    // Navigasi ke modul Order Fisik (Pencarian Customer -> Dashboard -> Check-in -> SO)
+    if (cleanKey == 'order_fisik' ||
+        cleanKey == 'fisik' ||
+        cleanKey == 'so_fisik' ||
+        cleanTitle == 'fisik' ||
+        cleanTitle == 'order fisik') {
+      await Navigator.of(context).push<void>(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 280),
+          pageBuilder: (_, __, ___) => CustomerSearchScreen(
+            orderChannel: 'FISIK',
+            tapName: _profile.tapName,
+          ),
+          transitionsBuilder: (_, anim, __, child) {
+            final curved =
+                CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.05, 0.0),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        ),
+      );
+      if (!mounted) return;
+      unawaited(_refreshFromServer(silent: true));
+      unawaited(_loadSalesActivities(_activityFilter, silent: true));
+      return;
+    }
+
     if (customMessage != null && customMessage.isNotEmpty) {
       _showCustomInfoSnackBar(customMessage);
       return;
     }
     _showComingSoonToast(title);
+  }
+
+  Future<void> _loadSalesActivities(
+    String filter, {
+    bool silent = false,
+  }) async {
+    final String? token = await SessionManager.getToken();
+    if (!mounted || token == null) return;
+
+    if (!silent) {
+      setState(() {
+        _activityFilter = filter;
+        _loadingActivities = true;
+      });
+    } else if (_activityFilter != filter) {
+      setState(() => _activityFilter = filter);
+    }
+
+    try {
+      final res = await ApiClient.fetchActivities(
+        token: token,
+        filter: filter,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activityFilter = res.filter;
+        _actCountToday = res.todayCount;
+        _actCountYesterday = res.yesterdayCount;
+        _actCountSevenDays = res.sevenDaysCount;
+        _activities = res.activities;
+        _loadingActivities = false;
+      });
+    } on ApiFailure catch (err) {
+      if (!mounted) return;
+      if (err.unauthorized) {
+        await SessionManager.clearSession();
+        if (!mounted) return;
+        _navigateToLogin();
+        return;
+      }
+      setState(() => _loadingActivities = false);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadingActivities = false);
+      }
+    }
   }
 
   void _showCustomInfoSnackBar(String text) {
@@ -1077,34 +1446,292 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  // ==================== TAB 2: NOTIFIKASI ====================
+  // ==================== TAB 2: NOTIFIKASI (AKTIVITAS SALES) ====================
   Widget _buildNotifTab() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildTabHeader(
           title: WahanaStrings.tabNotif,
-          subtitle: 'Data contoh',
+          subtitle: 'Riwayat aktivitas kunjungan & transaksi kamu',
         ),
-        _buildInfoRowCard(
-          title: 'Stok voucher diterima',
-          subtitle: 'Hari ini, 09.00',
-          trailing: '+ 20 pcs',
-          trailingColor: WahanaColors.success,
+
+        // Filter 3 Periode: Hari Ini | Kemarin | 7 Hari
+        NeuBox(
+          style: NeuStyle.inset,
+          radius: 18.0,
+          padding: const EdgeInsets.all(5.0),
+          child: Row(
+            children: [
+              _buildActivityFilterChip(
+                keyValue: 'today',
+                label: 'Hari Ini',
+                count: _actCountToday,
+              ),
+              _buildActivityFilterChip(
+                keyValue: 'yesterday',
+                label: 'Kemarin',
+                count: _actCountYesterday,
+              ),
+              _buildActivityFilterChip(
+                keyValue: '7days',
+                label: '7 Hari',
+                count: _actCountSevenDays,
+              ),
+            ],
+          ),
         ),
-        _buildInfoRowCard(
-          title: 'Stok perdana menipis',
-          subtitle: 'Hari ini, 08.15',
-          trailing: 'Sisa 5',
-          trailingColor: WahanaColors.maroon,
-        ),
-        _buildInfoRowCard(
-          title: 'Tutup kasir berhasil',
-          subtitle: 'Kemarin, 21.00',
-          trailing: 'Selesai',
-          trailingColor: WahanaColors.ink,
-        ),
+
+        if (_loadingActivities && _activities.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 42.0),
+            child: Center(
+              child: SizedBox(
+                height: 20.0,
+                child: DotsLoadingView(color: WahanaColors.maroon),
+              ),
+            ),
+          )
+        else if (_activities.isEmpty)
+          NeuBox(
+            style: NeuStyle.raised,
+            radius: 20.0,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 24.0,
+              vertical: 34.0,
+            ),
+            child: Column(
+              children: [
+                NeuBox(
+                  style: NeuStyle.inset,
+                  radius: 28.0,
+                  width: 56.0,
+                  height: 56.0,
+                  margin: EdgeInsets.zero,
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.history_toggle_off_rounded,
+                    size: 26.0,
+                    color: Color(0xFF939CB2),
+                  ),
+                ),
+                const SizedBox(height: 12.0),
+                Text(
+                  _activityFilter == 'today'
+                      ? 'Belum ada aktivitas hari ini'
+                      : (_activityFilter == 'yesterday'
+                          ? 'Tidak ada aktivitas kemarin'
+                          : 'Belum ada aktivitas 7 hari terakhir'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14.0,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF6F7689),
+                  ),
+                ),
+                const SizedBox(height: 4.0),
+                const Text(
+                  'Aktivitas check-in, checkout, dan pembuatan SO kamu akan tercatat otomatis di sini.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: Color(0xFF8B92A5),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final act in _activities) _buildSalesActivityCard(act),
       ],
+    );
+  }
+
+  Widget _buildActivityFilterChip({
+    required String keyValue,
+    required String label,
+    required int count,
+  }) {
+    final bool selected = _activityFilter == keyValue;
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          if (_activityFilter != keyValue) {
+            _loadSalesActivities(keyValue);
+          }
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 9.5, horizontal: 6.0),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(13.0),
+            gradient: selected
+                ? const LinearGradient(
+                    colors: [WahanaColors.pillStart, WahanaColors.pillEnd],
+                  )
+                : null,
+            boxShadow: selected
+                ? const [
+                    BoxShadow(
+                      color: WahanaColors.pillGlow,
+                      blurRadius: 8.0,
+                      offset: Offset(0.0, 2.0),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.0,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected
+                        ? WahanaColors.white
+                        : WahanaColors.textSecondary,
+                  ),
+                ),
+              ),
+              if (count > 0) ...[
+                const SizedBox(width: 5.0),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5.5,
+                    vertical: 1.0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? const Color(0x33FFFFFF)
+                        : const Color(0x16A0243C),
+                    borderRadius: BorderRadius.circular(8.0),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: selected
+                          ? WahanaColors.white
+                          : WahanaColors.maroon,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSalesActivityCard(SalesActivityItem act) {
+    IconData iconData = Icons.notifications_none_rounded;
+    if (act.activityType == 'CHECK_IN') {
+      iconData = Icons.where_to_vote_rounded;
+    } else if (act.activityType == 'CHECK_OUT') {
+      iconData = Icons.logout_rounded;
+    } else if (act.activityType == 'CREATE_SO') {
+      iconData = Icons.shopping_bag_outlined;
+    }
+
+    Color toneColor = WahanaColors.maroon;
+    Color toneBg = const Color(0x16A0243C);
+    final String tone = act.badgeTone.toLowerCase();
+    if (tone == 'success') {
+      toneColor = WahanaColors.success;
+      toneBg = const Color(0x1E1F6B45);
+    } else if (tone == 'ink') {
+      toneColor = WahanaColors.ink;
+      toneBg = WahanaColors.skeleton;
+    }
+
+    return NeuBox(
+      style: NeuStyle.raised,
+      radius: 18.0,
+      interactive: false,
+      padding: const EdgeInsets.all(14.0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          NeuBox(
+            style: NeuStyle.inset,
+            radius: 14.0,
+            width: 42.0,
+            height: 42.0,
+            margin: EdgeInsets.zero,
+            alignment: Alignment.center,
+            child: Icon(iconData, size: 20.0, color: toneColor),
+          ),
+          const SizedBox(width: 11.0),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        act.title,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: WahanaColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6.0),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7.5,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: toneBg,
+                        borderRadius: BorderRadius.circular(7.0),
+                      ),
+                      child: Text(
+                        act.badgeText,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: toneColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (act.subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 3.0),
+                  Text(
+                    act.subtitle,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: WahanaColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4.0),
+                Text(
+                  act.timeLabel,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w500,
+                    color: WahanaColors.maroon,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1353,7 +1980,67 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
 
-        // 5. Tombol Ubah Password
+        // 5. Pengaturan Printer Thermal Bluetooth
+        NeuBox(
+          style: NeuStyle.raised,
+          radius: 18.0,
+          interactive: true,
+          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0),
+          onTap: _openPrinterSettings,
+          child: Row(
+            children: [
+              Icon(
+                _savedPrinter.isConfigured
+                    ? Icons.print_rounded
+                    : Icons.print_outlined,
+                size: 19.0,
+                color: _savedPrinter.isConfigured
+                    ? WahanaColors.success
+                    : WahanaColors.maroon,
+              ),
+              const SizedBox(width: 10.0),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Printer struk Bluetooth',
+                      style: TextStyle(
+                        fontSize: 14.0,
+                        fontWeight: FontWeight.w500,
+                        color: WahanaColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 1.5),
+                    Text(
+                      _savedPrinter.isConfigured
+                          ? '${_savedPrinter.name} (${_savedPrinter.paperWidthMm} mm)'
+                          : 'Belum ada printer terhubung',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: _savedPrinter.isConfigured
+                            ? WahanaColors.success
+                            : WahanaColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Text(
+                'Atur',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: WahanaColors.maroon,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // 6. Tombol Ubah Password
         NeuBox(
           style: NeuStyle.raised,
           radius: 18.0,
@@ -1578,159 +2265,6 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         ],
       ),
-    );
-  }
-}
-
-class _AutoSlidingBanner extends StatefulWidget {
-  final bool active;
-
-  const _AutoSlidingBanner({required this.active});
-
-  @override
-  State<_AutoSlidingBanner> createState() => _AutoSlidingBannerState();
-}
-
-class _AutoSlidingBannerState extends State<_AutoSlidingBanner>
-    with SingleTickerProviderStateMixin {
-  static const List<({String title, String subtitle})> _slides = [
-    (
-      title: 'Stok perdana menipis',
-      subtitle: 'Sisa 5 pcs, segera minta tambahan',
-    ),
-    (
-      title: 'Info promo',
-      subtitle: 'Bonus untuk penjualan voucher',
-    ),
-  ];
-
-  static const Cubic _ease = Cubic(0.25, 0.1, 0.25, 1.0);
-
-  late final AnimationController _slideController;
-  late final Animation<double> _slideAnim;
-  Timer? _flipTimer;
-  int _currentIndex = 0;
-  int _previousIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _slideController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 600),
-      value: 1.0,
-    );
-    _slideAnim = CurvedAnimation(parent: _slideController, curve: _ease);
-    _syncTimer();
-  }
-
-  @override
-  void didUpdateWidget(covariant _AutoSlidingBanner oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active) {
-      _syncTimer();
-    }
-  }
-
-  void _syncTimer() {
-    _flipTimer?.cancel();
-    if (widget.active) {
-      _flipTimer = Timer.periodic(
-        const Duration(milliseconds: 3500),
-        (_) => _advanceSlide(),
-      );
-    }
-  }
-
-  void _advanceSlide() {
-    if (!mounted) return;
-    final bool disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    setState(() {
-      _previousIndex = _currentIndex;
-      _currentIndex = (_currentIndex + 1) % _slides.length;
-    });
-    if (disableAnimations) {
-      _slideController.value = 1.0;
-    } else {
-      _slideController.forward(from: 0.0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _flipTimer?.cancel();
-    _slideController.dispose();
-    super.dispose();
-  }
-
-  Widget _buildSlideContent(int index) {
-    final slide = _slides[index];
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            width: 5.0,
-            color: WahanaColors.maroon,
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16.0,
-                vertical: 14.0,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    slide.title,
-                    style: const TextStyle(
-                      fontSize: 14.0,
-                      fontWeight: FontWeight.w500,
-                      color: WahanaColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2.0),
-                  Text(
-                    slide.subtitle,
-                    style: const TextStyle(
-                      fontSize: 12.0,
-                      color: WahanaColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _slideAnim,
-      builder: (context, _) {
-        final double k = _slideAnim.value;
-        if (k >= 0.999) {
-          return _buildSlideContent(_currentIndex);
-        }
-        return Stack(
-          children: [
-            FractionalTranslation(
-              translation: Offset(-k, 0.0),
-              child: _buildSlideContent(_previousIndex),
-            ),
-            FractionalTranslation(
-              translation: Offset(1.0 - k, 0.0),
-              child: _buildSlideContent(_currentIndex),
-            ),
-          ],
-        );
-      },
     );
   }
 }

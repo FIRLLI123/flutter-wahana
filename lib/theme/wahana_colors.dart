@@ -1,26 +1,48 @@
 import 'package:flutter/material.dart';
 
-/// Token warna & teks persis dari res/values/colors.xml dan strings.xml WAHANA POS.
+/// Token warna & teks WAHANA POS (palet baru konsisten di seluruh aplikasi).
+/// Token lama tetap dipertahankan namanya agar layar lain otomatis mengikuti palet baru
+/// tanpa mengubah struktur NeuBox maupun animasi motion-nya.
 class WahanaColors {
   WahanaColors._();
 
-  static const Color bg = Color(0xFFECEFF6);
+  // --- Token Palet Baru (PRD Dashboard WAHANA POS) ---
+  static const Color primary = Color(0xFF8A1538);
+  static const Color primaryDark = Color(0xFF650D2B);
+  static const Color background = Color(0xFFF3F5FA);
+  static const Color card = Color(0xFFFFFFFF);
+  static const Color accent = Color(0xFFF06A91);
+  static const Color textPrimary = Color(0xFF252938);
+  static const Color textSecondary = Color(0xFF687386);
+
+  // --- Token Turunan Dashboard ---
+  static const Color heroStart = Color(0xFF781132);
+  static const Color bannerBg = Color(0xFFFDE7ED);
+  static const Color ringTrack = Color(0xFFFCDEE7);
+  static const Color badge = Color(0xFFD92B45);
+  static const Color onHero = Color(0xFFFFFFFF);
+  static const Color onHero70 = Color(0xB3FFFFFF);
+  static const Color onHero25 = Color(0x40FFFFFF);
+  static const Color onHero40 = Color(0x66FFFFFF);
+  static const Color cardShadow = Color(0x24252938); // textPrimary alpha 14%
+
+  // --- Alias Token Lama (dipakai layar lain -> otomatis ikut palet baru) ---
+  static const Color bg = background;
   static const Color shadowLight = Color(0xFFFFFFFF);
-  static const Color shadowDark = Color(0xFFC8D0DF);
-  static const Color ink = Color(0xFF23252E);
-  static const Color textSecondary = Color(0xFF585E70);
-  static const Color maroon = Color(0xFFA0243C);
-  static const Color maroonPressed = Color(0xFF821D31);
-  static const Color accentEnd = Color(0xFFD62B38);
-  static const Color cardDark = Color(0xFF2D303B);
-  static const Color cardDarkCaption = Color(0xFFD6D8E0);
-  static const Color skeleton = Color(0xFFE3E7F0);
+  static const Color shadowDark = Color(0xFFCFD6E4);
+  static const Color ink = textPrimary;
+  static const Color maroon = primary;
+  static const Color maroonPressed = primaryDark;
+  static const Color accentEnd = accent;
+  static const Color cardDark = Color(0xFF2D2330);
+  static const Color cardDarkCaption = Color(0xFFDCE0EA);
+  static const Color skeleton = Color(0xFFE4E8F2);
   static const Color success = Color(0xFF1F6B45);
-  static const Color white = Color(0xFFFFFFFF);
-  static const Color chartLine = Color(0xFFFF7A90);
-  static const Color pillStart = Color(0xFFA0243C);
-  static const Color pillEnd = Color(0xFFEE3124);
-  static const Color pillGlow = Color(0x61DE2A30);
+  static const Color white = card;
+  static const Color chartLine = accent;
+  static const Color pillStart = primary;
+  static const Color pillEnd = primaryDark;
+  static const Color pillGlow = Color(0x4D8A1538);
 }
 
 class WahanaStrings {
@@ -51,6 +73,7 @@ class WahanaStrings {
   static const String targetToday = 'Target hari ini';
   static const String targetReached = 'Target tercapai';
   static const String menuTitle = 'Menu';
+  static const String recentTransactions = 'Transaksi terakhir';
   static const String logout = 'Keluar';
   static const String loading = 'Memuat';
 }

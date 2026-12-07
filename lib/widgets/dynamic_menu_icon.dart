@@ -13,6 +13,7 @@ class DynamicMenuIcon extends StatelessWidget {
   final String? resolvedSvgPath;
   final double size;
   final Color color;
+  final bool illustrated;
 
   const DynamicMenuIcon({
     super.key,
@@ -20,7 +21,8 @@ class DynamicMenuIcon extends StatelessWidget {
     required this.iconValue,
     this.resolvedSvgPath,
     this.size = 24.0,
-    this.color = WahanaColors.maroon,
+    this.color = WahanaColors.primary,
+    this.illustrated = false,
   });
 
   static const Map<String, String> _localPresetPaths = {
@@ -78,6 +80,14 @@ class DynamicMenuIcon extends StatelessWidget {
       svgPath = _localPresetPaths[key] ?? _localPresetPaths['package']!;
     }
 
+    if (illustrated) {
+      return _IllustratedMenuBadge(
+        presetKey: iconValue.trim().toLowerCase(),
+        svgPath: svgPath,
+        size: size,
+      );
+    }
+
     return SizedBox(
       width: size,
       height: size,
@@ -86,6 +96,148 @@ class DynamicMenuIcon extends StatelessWidget {
           pathData: svgPath,
           color: color,
         ),
+      ),
+    );
+  }
+}
+
+/// Lencana ikon bergambar multi-warna (duotone/ilustrasi lembut) untuk preset menu Dashboard.
+class _IllustratedMenuBadge extends StatelessWidget {
+  final String presetKey;
+  final String svgPath;
+  final double size;
+
+  const _IllustratedMenuBadge({
+    required this.presetKey,
+    required this.svgPath,
+    required this.size,
+  });
+
+  static ({Color bgStart, Color bgEnd, Color fg, Color dot}) _paletteFor(
+    String key,
+  ) {
+    switch (key) {
+      case 'cart':
+      case 'order':
+        return (
+          bgStart: const Color(0xFFFFE5EE),
+          bgEnd: const Color(0xFFFCD1DF),
+          fg: const Color(0xFF8A1538),
+          dot: const Color(0xFFF06A91),
+        );
+      case 'package':
+      case 'stok':
+      case 'perdana':
+        return (
+          bgStart: const Color(0xFFFFF1DD),
+          bgEnd: const Color(0xFFFDE0B8),
+          fg: const Color(0xFFB45309),
+          dot: const Color(0xFFF59E0B),
+        );
+      case 'pnl':
+      case 'chart':
+        return (
+          bgStart: const Color(0xFFE0F7EE),
+          bgEnd: const Color(0xFFC2EEDB),
+          fg: const Color(0xFF0F766E),
+          dot: const Color(0xFF10B981),
+        );
+      case 'history':
+      case 'calendar':
+        return (
+          bgStart: const Color(0xFFE6EEFF),
+          bgEnd: const Color(0xFFCFDEFF),
+          fg: const Color(0xFF1D4ED8),
+          dot: const Color(0xFF60A5FA),
+        );
+      case 'outlet':
+      case 'store':
+        return (
+          bgStart: const Color(0xFFF2E8FF),
+          bgEnd: const Color(0xFFE2CCFF),
+          fg: const Color(0xFF6D28D9),
+          dot: const Color(0xFFA78BFA),
+        );
+      case 'truck':
+      case 'map_pin':
+        return (
+          bgStart: const Color(0xFFE0F2FE),
+          bgEnd: const Color(0xFFBAE6FD),
+          fg: const Color(0xFF0369A1),
+          dot: const Color(0xFF38BDF8),
+        );
+      case 'refresh':
+      case 'swap':
+        return (
+          bgStart: const Color(0xFFFCE7F3),
+          bgEnd: const Color(0xFFFBCFE8),
+          fg: const Color(0xFF9D174D),
+          dot: const Color(0xFFF472B6),
+        );
+      case 'wallet':
+      case 'voucher':
+      case 'receipt':
+        return (
+          bgStart: const Color(0xFFFEF3C7),
+          bgEnd: const Color(0xFFFDE68A),
+          fg: const Color(0xFF92400E),
+          dot: const Color(0xFFD97706),
+        );
+      default:
+        return (
+          bgStart: const Color(0xFFFDE7ED),
+          bgEnd: const Color(0xFFFAD0DC),
+          fg: WahanaColors.primary,
+          dot: WahanaColors.accent,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _paletteFor(presetKey);
+    final double boxSize = size + 10.0;
+    return Container(
+      width: boxSize,
+      height: boxSize,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(11.0),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [p.bgStart, p.bgEnd],
+        ),
+        border: Border.all(
+          color: p.dot.withValues(alpha: 0.28),
+          width: 1.0,
+        ),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            top: 3.0,
+            right: 4.0,
+            child: Container(
+              width: 6.0,
+              height: 6.0,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: p.dot.withValues(alpha: 0.45),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: size * 0.84,
+            height: size * 0.84,
+            child: CustomPaint(
+              painter: _SvgStrokeIconPainter(
+                pathData: svgPath,
+                color: p.fg,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
