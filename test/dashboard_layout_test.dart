@@ -7,6 +7,7 @@ import 'package:demo_erp4/models/dashboard_summary.dart';
 import 'package:demo_erp4/models/mobile_menu.dart';
 import 'package:demo_erp4/screens/dashboard_screen.dart';
 import 'package:demo_erp4/widgets/dashboard_home_components.dart';
+import 'package:demo_erp4/widgets/glass_tab_bar.dart';
 
 void main() {
   testWidgets('DashboardScreen lays out vertically without overlap or overflow',
@@ -120,6 +121,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(tester.takeException(), isNull);
     expect(find.text('Info program & promo aktif'), findsOneWidget);
+
+    // Verifikasi badge notifikasi: awal 3 -> buka tab Notifikasi hilang (0) -> balik Beranda tetap 0
+    GlassTabBar tabBar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tabBar.unreadNotifCount, 3);
+
+    await tester.tap(find.bySemanticsLabel('Notifikasi, 3 belum dibaca'));
+    await tester.pump(const Duration(milliseconds: 350));
+    tabBar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tabBar.unreadNotifCount, 0);
+    expect(await SessionManager.getNotifSeenCountToday(), 3);
+
+    // Kembali ke Beranda -> badge tetap 0
+    await tester.tap(find.bySemanticsLabel('Beranda'));
+    await tester.pump(const Duration(milliseconds: 350));
+    tabBar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+    expect(tabBar.unreadNotifCount, 0);
 
     // Unmount widget & flush pending timers cleanly
     await tester.pumpWidget(const SizedBox.shrink());

@@ -251,6 +251,30 @@ class SessionManager {
     return DashboardSummary.fromJsonString(raw);
   }
 
+  static String _todayIsoKey() {
+    final DateTime now = DateTime.now();
+    return '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+  }
+
+  /// Mengambil jumlah notifikasi hari ini yang sudah dibaca user.
+  static Future<int> getNotifSeenCountToday() async {
+    final all = await _readAll();
+    final String savedDate = (all['notif_seen_date'] ?? '').toString().trim();
+    if (savedDate != _todayIsoKey()) return 0;
+    return int.tryParse((all['notif_seen_count'] ?? '0').toString()) ?? 0;
+  }
+
+  /// Menandai seluruh notifikasi hari ini (hingga [totalCount]) sebagai sudah dibaca.
+  static Future<void> markNotifSeenToday(int totalCount) async {
+    final int safeCount = totalCount < 0 ? 0 : totalCount;
+    await _writeAll({
+      'notif_seen_date': _todayIsoKey(),
+      'notif_seen_count': safeCount,
+    });
+  }
+
   static Future<List<MobileMenuHeader>> getCachedMenus() async {
     final all = await _readAll();
     final raw = all['menus_json']?.toString();

@@ -10,7 +10,6 @@ import '../models/order_flow_models.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dashboard_home_components.dart';
 import '../widgets/dots_loading_view.dart';
-import '../widgets/dynamic_menu_icon.dart';
 import '../widgets/glass_tab_bar.dart';
 import '../widgets/gradient_tile_menu_icon.dart';
 import '../widgets/neu_box.dart';
@@ -73,6 +72,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   int _actCountToday = 0;
   int _actCountYesterday = 0;
   int _actCountSevenDays = 0;
+  int _notifSeenTodayCount = 0;
   List<SalesActivityItem> _activities = const [];
 
   SavedPrinterConfig _savedPrinter = const SavedPrinterConfig(
@@ -213,6 +213,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         await SessionManager.getSavedPrinter();
     final DashboardSummary? cachedSummary =
         await SessionManager.getCachedDashboardSummary();
+    final int seenToday = await SessionManager.getNotifSeenCountToday();
     if (!mounted) return;
 
     final bool hasCache = cachedSummary != null;
@@ -220,6 +221,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       _profile = cached;
       _menus = cachedMenus;
       _savedPrinter = savedPrinter;
+      _notifSeenTodayCount = seenToday;
       if (hasCache) {
         _summary = cachedSummary;
         _loadingDashboard = false;
@@ -427,6 +429,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     });
 
     if (index == 2) {
+      _markNotificationsRead();
       unawaited(_loadSalesActivities(_activityFilter));
     }
 
@@ -643,13 +646,37 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.dispose();
   }
 
+  int get _totalTodayNotifCount {
+    final int fromSummary = _summary?.unreadNotifCount ?? 0;
+    return fromSummary > _actCountToday ? fromSummary : _actCountToday;
+  }
+
+  int get _unreadNotifBadgeCount {
+    if (_activeTab == 2) return 0;
+    final int total = _totalTodayNotifCount;
+    if (total <= 0) return 0;
+    if (_notifSeenTodayCount > total) {
+      return total;
+    }
+    final int diff = total - _notifSeenTodayCount;
+    return diff > 0 ? diff : 0;
+  }
+
+  void _markNotificationsRead([int? explicitTotal]) {
+    final int total = explicitTotal ?? _totalTodayNotifCount;
+    if (total != _notifSeenTodayCount) {
+      setState(() => _notifSeenTodayCount = total);
+    }
+    unawaited(SessionManager.markNotifSeenToday(total));
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool homeHostActive =
         _appResumed && !_loadingDashboard && _summary != null && _activeTab == 0;
     final bool isHomeTab = _activeTab == 0;
     final double bottomInset = MediaQuery.paddingOf(context).bottom;
-    final int unreadCount = _summary?.unreadNotifCount ?? _actCountToday;
+    final int unreadCount = _unreadNotifBadgeCount;
 
     final SystemUiOverlayStyle overlayStyle = isHomeTab
         ? const SystemUiOverlayStyle(
@@ -1316,6 +1343,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         _activities = res.activities;
         _loadingActivities = false;
       });
+      if (_activeTab == 2) {
+        final int latestTotal = res.todayCount > (_summary?.unreadNotifCount ?? 0)
+            ? res.todayCount
+            : (_summary?.unreadNotifCount ?? 0);
+        _markNotificationsRead(latestTotal);
+      }
     } on ApiFailure catch (err) {
       if (!mounted) return;
       if (err.unauthorized) {
@@ -2811,19 +2844,14 @@ class _MenuDetailsSheet extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6.0),
                   child: Row(
                     children: [
-                      NeuBox(
-                        style: NeuStyle.inset,
-                        radius: 14.0,
-                        width: 44.0,
-                        height: 44.0,
-                        alignment: Alignment.center,
-                        child: DynamicMenuIcon(
-                          iconType: header.iconType,
-                          iconValue: header.iconValue,
-                          resolvedSvgPath: header.resolvedSvgPath,
-                          size: 22.0,
-                          color: WahanaColors.maroon,
-                        ),
+                      GradientTileMenuIcon(
+                        iconType: header.iconType,
+                        iconValue: header.iconValue,
+                        resolvedSvgPath: header.resolvedSvgPath,
+                        menuCode: header.code,
+                        menuTitle: header.title,
+                        tileSize: 44.0,
+                        glyphSize: 28.0,
                       ),
                       const SizedBox(width: 12.0),
                       Expanded(
@@ -2889,21 +2917,14 @@ class _MenuDetailsSheet extends StatelessWidget {
                       onTap: () => Navigator.of(context).pop(dtl),
                       child: Row(
                         children: [
-                          NeuBox(
-                            style: NeuStyle.inset,
-                            radius: 12.0,
-                            width: 40.0,
-                            height: 40.0,
-                            alignment: Alignment.center,
-                            child: DynamicMenuIcon(
-                              iconType: dtl.iconType,
-                              iconValue: dtl.iconValue,
-                              resolvedSvgPath: dtl.resolvedSvgPath,
-                              size: 20.0,
-                              color: dtl.isEnabled
-                                  ? WahanaColors.maroon
-                                  : WahanaColors.textSecondary,
-                            ),
+                          GradientTileMenuIcon(
+                            iconType: dtl.iconType,
+                            iconValue: dtl.iconValue,
+                            resolvedSvgPath: dtl.resolvedSvgPath,
+                            menuCode: dtl.code,
+                            menuTitle: dtl.title,
+                            tileSize: 40.0,
+                            glyphSize: 24.0,
                           ),
                           const SizedBox(width: 12.0),
                           Expanded(
