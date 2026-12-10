@@ -1120,22 +1120,18 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
 /// 4.6 Baris Transaksi Terakhir (kartu putih radius 14 dp, ikon dokumen, ringkasan, nominal).
 class DashboardRecentTransactionTile extends StatelessWidget {
   final RecentTransactionItem item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const DashboardRecentTransactionTile({
     super.key,
     required this.item,
-    required this.onTap,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final String formattedAmount = formatDashboardRupiah(item.amount);
-    return SpringPressable(
-      semanticLabel:
-          '${item.formattedSummary}, ${item.paymentMethod} pukul ${item.time}, $formattedAmount',
-      onTap: onTap,
-      child: Container(
+    final Widget card = Container(
         constraints: const BoxConstraints(minHeight: 54.0),
         decoration: BoxDecoration(
           color: WahanaColors.card,
@@ -1211,7 +1207,17 @@ class DashboardRecentTransactionTile extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      );
+
+    if (onTap == null) {
+      return card;
+    }
+
+    return SpringPressable(
+      semanticLabel:
+          '${item.formattedSummary}, ${item.paymentMethod} pukul ${item.time}, $formattedAmount',
+      onTap: onTap!,
+      child: card,
     );
   }
 }

@@ -56,22 +56,27 @@ class SoCheckoutMath {
 class SoProductTileBadge extends StatelessWidget {
   final String typeKey;
   final double size;
+  final bool isExpired;
 
   const SoProductTileBadge({
     super.key,
     required this.typeKey,
     this.size = 54.0,
+    this.isExpired = false,
   });
 
   static List<Color> colorsForType(String typeKey) {
     final String k = typeKey.toUpperCase();
-    if (k == 'PERDANA') {
+    if (k.contains('EXPIRED')) {
+      return const [Color(0xFF9CA3AF), Color(0xFF6B7280)];
+    }
+    if (k.contains('PERDANA') || k.contains('SA') || k.contains('STARTER')) {
       return const [Color(0xFFA0243C), Color(0xFF5D1325)];
     }
-    if (k == 'VOUCHER') {
+    if (k.contains('VOUCHER') || k.contains('VCR')) {
       return const [Color(0xFFD62B38), Color(0xFF7E1A2A)];
     }
-    if (k == 'MODEM') {
+    if (k.contains('MODEM') || k.contains('MDM') || k.contains('DEVICE') || k.contains('ORBIT')) {
       return const [Color(0xFF393E4E), Color(0xFF23252E)];
     }
     return const [Color(0xFF821D31), Color(0xFF47101C)];
@@ -79,15 +84,24 @@ class SoProductTileBadge extends StatelessWidget {
 
   static IconData iconForType(String typeKey) {
     final String k = typeKey.toUpperCase();
-    if (k == 'PERDANA') return Icons.sim_card_rounded;
-    if (k == 'VOUCHER') return Icons.confirmation_number_rounded;
-    if (k == 'MODEM') return Icons.router_rounded;
+    if (k.contains('EXPIRED')) return Icons.event_busy_rounded;
+    if (k.contains('PERDANA') || k.contains('SA') || k.contains('STARTER')) {
+      return Icons.sim_card_rounded;
+    }
+    if (k.contains('VOUCHER') || k.contains('VCR')) {
+      return Icons.confirmation_number_rounded;
+    }
+    if (k.contains('MODEM') || k.contains('MDM') || k.contains('DEVICE') || k.contains('ORBIT')) {
+      return Icons.router_rounded;
+    }
     return Icons.inventory_2_rounded;
   }
 
   @override
   Widget build(BuildContext context) {
-    final cols = colorsForType(typeKey);
+    final cols = isExpired
+        ? const [Color(0xFF9CA3AF), Color(0xFF6B7280)]
+        : colorsForType(typeKey);
     final double radius = size * 0.26;
 
     return Container(

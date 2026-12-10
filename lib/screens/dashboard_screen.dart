@@ -20,6 +20,9 @@ import '../widgets/target_ring_view.dart';
 import '../widgets/wahana_icons.dart';
 import 'customer_search_screen.dart';
 import 'login_screen.dart';
+import 'sales_history_screen.dart';
+import 'sales_stock_request_screen.dart';
+import 'spv_stock_approval_screen.dart';
 
 /// Port 1:1 dari DashboardActivity.java & activity_dashboard.xml:
 /// - Skeleton shimmer 1.800 ms saat pertama masuk
@@ -74,6 +77,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   int _actCountSevenDays = 0;
   int _notifSeenTodayCount = 0;
   List<SalesActivityItem> _activities = const [];
+  int _spvPendingStockRequests = 0;
 
   SavedPrinterConfig _savedPrinter = const SavedPrinterConfig(
     name: '',
@@ -654,12 +658,16 @@ class _DashboardScreenState extends State<DashboardScreen>
   int get _unreadNotifBadgeCount {
     if (_activeTab == 2) return 0;
     final int total = _totalTodayNotifCount;
-    if (total <= 0) return 0;
-    if (_notifSeenTodayCount > total) {
-      return total;
+    int diff = 0;
+    if (total > 0) {
+      diff = _notifSeenTodayCount > total ? total : (total - _notifSeenTodayCount);
+      if (diff < 0) diff = 0;
     }
-    final int diff = total - _notifSeenTodayCount;
-    return diff > 0 ? diff : 0;
+    // Khusus SPV: selalu tampilkan tanda merah / badge selama masih ada Request Stok yang perlu ACC
+    if (_spvPendingStockRequests > diff) {
+      return _spvPendingStockRequests;
+    }
+    return diff;
   }
 
   void _markNotificationsRead([int? explicitTotal]) {
@@ -974,19 +982,50 @@ class _DashboardScreenState extends State<DashboardScreen>
         const SizedBox(height: 14.0),
         ..._buildDynamicMenuSection(baseDelayMs: menuDelayStart),
 
-        // 5. Judul & Daftar Transaksi Terakhir
+        // 5. Judul & Daftar Transaksi Terakhir (Maks. 5 SO, read-only + tombol Lihat Semua)
         Padding(
           padding: const EdgeInsets.fromLTRB(18.0, 14.0, 18.0, 8.0),
           child: DashboardSectionStagger(
             delayMs: recentDelayStart,
             playTrigger: _homePlayTrigger,
-            child: const Text(
-              WahanaStrings.recentTransactions,
-              style: TextStyle(
-                fontSize: 18.0,
-                fontWeight: FontWeight.w700,
-                color: WahanaColors.textPrimary,
-              ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  WahanaStrings.recentTransactions,
+                  style: TextStyle(
+                    fontSize: 18.0,
+                    fontWeight: FontWeight.w700,
+                    color: WahanaColors.textPrimary,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: _openSalesHistory,
+                  behavior: HitTestBehavior.opaque,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 4.0, horizontal: 2.0),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Lihat Semua',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: WahanaColors.maroon,
+                          ),
+                        ),
+                        SizedBox(width: 2.0),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16.0,
+                          color: WahanaColors.maroon,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1024,12 +1063,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (int i = 0;
-                          i < summary.recentTransactions.length;
+                          i < summary.recentTransactions.take(5).length;
                           i++) ...[
                         if (i > 0) const SizedBox(height: 8.0),
                         DashboardRecentTransactionTile(
                           item: summary.recentTransactions[i],
-                          onTap: () => _showComingSoonToast('Riwayat Penjualan'),
+                          onTap: null,
                         ),
                       ],
                     ],
@@ -1237,6 +1276,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     // Jika Header TANPA Detail -> langsung eksekusi aksi Header
     _executeMenuAction(
+      code: menu.code,
       title: menu.title,
       actionType: menu.actionType,
       targetKey: menu.targetKey,
@@ -1255,6 +1295,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     _executeMenuAction(
+      code: detail.code,
       title: detail.title,
       actionType: detail.actionType,
       targetKey: detail.targetKey,
@@ -1262,14 +1303,69 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  Future<void> _openSalesHistory() async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => const SalesHistoryScreen(),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved =
+              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0.0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_refreshFromServer(silent: true));
+  }
+
   Future<void> _executeMenuAction({
+    String? code,
     required String title,
     required String actionType,
     String? targetKey,
     String? customMessage,
   }) async {
+    final String cleanCode = (code ?? '').trim().toUpperCase();
     final String cleanKey = (targetKey ?? '').trim().toLowerCase();
     final String cleanTitle = title.trim().toLowerCase();
+
+    // Navigasi ke modul Request Stok Sales (DTL_STOK_SALES_1)
+    if (cleanCode == 'DTL_STOK_SALES_1' ||
+        cleanKey == 'stock_request' ||
+        cleanKey == 'request_stok' ||
+        cleanTitle == 'request stok') {
+      await _openSalesStockRequest();
+      return;
+    }
+
+    // Navigasi ke modul Approval Stok SPV (DTL_STOK_SALES_4)
+    if (cleanCode == 'DTL_STOK_SALES_4' ||
+        cleanKey == 'stock_request_approval' ||
+        cleanKey == 'approval_stok' ||
+        cleanTitle == 'approval stok') {
+      await _openSpvStockApproval();
+      return;
+    }
+
+    // Navigasi ke modul Riwayat Penjualan (HDR_HISTORY)
+    if (cleanCode == 'HDR_HISTORY' ||
+        cleanKey == 'sales_history' ||
+        cleanKey == 'riwayat_penjualan' ||
+        cleanKey == 'history' ||
+        cleanTitle == 'riwayat penjualan') {
+      await _openSalesHistory();
+      return;
+    }
 
     // Navigasi ke modul Order Fisik (Pencarian Customer -> Dashboard -> Check-in -> SO)
     if (cleanKey == 'order_fisik' ||
@@ -1282,6 +1378,41 @@ class _DashboardScreenState extends State<DashboardScreen>
           transitionDuration: const Duration(milliseconds: 280),
           pageBuilder: (_, __, ___) => CustomerSearchScreen(
             orderChannel: 'FISIK',
+            tapName: _profile.tapName,
+          ),
+          transitionsBuilder: (_, anim, __, child) {
+            final curved =
+                CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.05, 0.0),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        ),
+      );
+      if (!mounted) return;
+      unawaited(_refreshFromServer(silent: true));
+      unawaited(_loadSalesActivities(_activityFilter, silent: true));
+      return;
+    }
+
+    // Navigasi ke modul Order Deposit (LA & FINPAY) -> gunakan Search & Dashboard Outlet terpadu
+    if (cleanKey == 'order_deposit' ||
+        cleanKey == 'deposit' ||
+        cleanKey == 'so_deposit' ||
+        cleanTitle == 'deposit' ||
+        cleanTitle == 'order deposit') {
+      await Navigator.of(context).push<void>(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 280),
+          pageBuilder: (_, __, ___) => CustomerSearchScreen(
+            orderChannel: 'DEPOSIT',
             tapName: _profile.tapName,
           ),
           transitionsBuilder: (_, anim, __, child) {
@@ -1340,6 +1471,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         _actCountToday = res.todayCount;
         _actCountYesterday = res.yesterdayCount;
         _actCountSevenDays = res.sevenDaysCount;
+        _spvPendingStockRequests = res.spvPendingStockRequests;
         _activities = res.activities;
         _loadingActivities = false;
       });
@@ -1363,6 +1495,22 @@ class _DashboardScreenState extends State<DashboardScreen>
         setState(() => _loadingActivities = false);
       }
     }
+  }
+
+  Future<void> _openSalesStockRequest() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const SalesStockRequestScreen()),
+    );
+    if (!mounted) return;
+    unawaited(_loadSalesActivities(_activityFilter, silent: true));
+  }
+
+  Future<void> _openSpvStockApproval() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const SpvStockApprovalScreen()),
+    );
+    if (!mounted) return;
+    unawaited(_loadSalesActivities(_activityFilter, silent: true));
   }
 
   void _showCustomInfoSnackBar(String text) {
@@ -1673,23 +1821,42 @@ class _DashboardScreenState extends State<DashboardScreen>
       iconData = Icons.logout_rounded;
     } else if (act.activityType == 'CREATE_SO') {
       iconData = Icons.shopping_bag_outlined;
+    } else if (act.activityType.startsWith('STOCK_REQUEST')) {
+      iconData = act.clickable
+          ? Icons.assignment_turned_in_rounded
+          : Icons.inventory_2_outlined;
+    } else if (act.activityType == 'DEPOSIT_ORDER') {
+      iconData = Icons.account_balance_wallet_outlined;
     }
 
     Color toneColor = WahanaColors.maroon;
     Color toneBg = const Color(0x16A0243C);
     final String tone = act.badgeTone.toLowerCase();
-    if (tone == 'success') {
+    if (tone == 'success' || tone == 'emerald') {
       toneColor = WahanaColors.success;
       toneBg = const Color(0x1E1F6B45);
-    } else if (tone == 'ink') {
+    } else if (tone == 'amber') {
+      toneColor = const Color(0xFFB45309);
+      toneBg = const Color(0x1FD97706);
+    } else if (tone == 'sky') {
+      toneColor = const Color(0xFF0284C7);
+      toneBg = const Color(0x1A0284C7);
+    } else if (tone == 'violet') {
+      toneColor = const Color(0xFF7C3AED);
+      toneBg = const Color(0x1A7C3AED);
+    } else if (tone == 'ink' || tone == 'slate') {
       toneColor = WahanaColors.ink;
       toneBg = WahanaColors.skeleton;
     }
 
+    final bool canOpenSpvApproval =
+        act.clickable && act.target == 'stock_request_approval';
+
     return NeuBox(
       style: NeuStyle.raised,
       radius: 18.0,
-      interactive: false,
+      interactive: canOpenSpvApproval,
+      onTap: canOpenSpvApproval ? _openSpvStockApproval : null,
       padding: const EdgeInsets.all(14.0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1752,13 +1919,28 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 ],
                 const SizedBox(height: 4.0),
-                Text(
-                  act.timeLabel,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w500,
-                    color: WahanaColors.maroon,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      act.timeLabel,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: WahanaColors.maroon,
+                      ),
+                    ),
+                    if (canOpenSpvApproval) ...[
+                      const Spacer(),
+                      const Text(
+                        'Buka Approval →',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0284C7),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ],
             ),

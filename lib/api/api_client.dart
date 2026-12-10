@@ -589,6 +589,267 @@ class ApiClient {
     }
   }
 
+  static Future<DepositInitData> fetchDepositInit({
+    required String token,
+    required int customerId,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/deposits/init?customer_id=$customerId',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return DepositInitData.fromJson(data);
+  }
+
+  static Future<DepositSubmitResult> submitDeposit({
+    required String token,
+    required int customerId,
+    required String depositType,
+    required int amount,
+    int? checkinId,
+    String? notes,
+    String? externalRef,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: '/api/mobile/deposits/submit',
+        token: token,
+        jsonBody: jsonEncode({
+          'customer_id': customerId,
+          'deposit_type': depositType,
+          'amount': amount,
+          if (checkinId != null) 'checkin_id': checkinId,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          if (externalRef != null && externalRef.trim().isNotEmpty)
+            'external_ref': externalRef.trim(),
+        }),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap =
+          _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        final data =
+            (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+        return DepositSubmitResult.fromJson(data);
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal memproses Order Deposit.')
+            .toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message:
+            'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
+  static Future<DepositHistoryResponse> fetchDepositHistory({
+    required String token,
+    String preset = 'today',
+    String? startDate,
+    String? endDate,
+    String depositType = 'ALL',
+  }) async {
+    final params = <String, String>{
+      'preset': preset,
+      'deposit_type': depositType,
+    };
+    if (startDate != null && startDate.isNotEmpty) {
+      params['start_date'] = startDate;
+    }
+    if (endDate != null && endDate.isNotEmpty) {
+      params['end_date'] = endDate;
+    }
+    final qs = params.entries
+        .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}')
+        .join('&');
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/deposits/history?$qs',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return DepositHistoryResponse.fromJson(data);
+  }
+
+  // ===========================================================================
+  // STOCK REQUEST API (Sales Request Stok & SPV Approval Stok)
+  // ===========================================================================
+
+  static Future<StockRequestCatalogData> fetchStockRequestProducts({
+    required String token,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-requests/products',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return StockRequestCatalogData.fromJson(data);
+  }
+
+  static Future<MyStockRequestsData> fetchMyStockRequests({
+    required String token,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-requests/my',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MyStockRequestsData.fromJson(data);
+  }
+
+  static Future<({String message, StockRequestRecord? record})>
+      submitStockRequest({
+    required String token,
+    required List<({int productId, int quantity})> items,
+    String? notes,
+  }) async {
+    return _postStockRequestAction(
+      token: token,
+      path: '/api/mobile/stock-requests/submit',
+      body: {
+        'items': items
+            .map((e) => {'product_id': e.productId, 'quantity': e.quantity})
+            .toList(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+      fallbackErr: 'Gagal mengajukan Request Stok.',
+    );
+  }
+
+  static Future<({String message, StockRequestRecord? record})>
+      resubmitStockRequest({
+    required String token,
+    required int requestId,
+    required List<({int productId, int quantity})> items,
+    String? notes,
+  }) async {
+    return _postStockRequestAction(
+      token: token,
+      path: '/api/mobile/stock-requests/$requestId/resubmit',
+      body: {
+        'items': items
+            .map((e) => {'product_id': e.productId, 'quantity': e.quantity})
+            .toList(),
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+      fallbackErr: 'Gagal mengajukan ulang Request Stok.',
+    );
+  }
+
+  static Future<String> cancelStockRequest({
+    required String token,
+    required int requestId,
+  }) async {
+    final res = await _postStockRequestAction(
+      token: token,
+      path: '/api/mobile/stock-requests/$requestId/cancel',
+      body: const {},
+      fallbackErr: 'Gagal membatalkan Request Stok.',
+    );
+    return res.message;
+  }
+
+  static Future<SpvStockRequestsData> fetchSpvStockRequests({
+    required String token,
+    String tab = 'pending',
+  }) async {
+    final encoded = Uri.encodeQueryComponent(tab);
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-requests/spv-list?tab=$encoded',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return SpvStockRequestsData.fromJson(data);
+  }
+
+  static Future<({String message, StockRequestRecord? record})>
+      spvActionStockRequest({
+    required String token,
+    required int requestId,
+    required String action, // APPROVE | REJECT
+    String? notes,
+  }) async {
+    return _postStockRequestAction(
+      token: token,
+      path: '/api/mobile/stock-requests/$requestId/spv-action',
+      body: {
+        'action': action,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+      fallbackErr: 'Gagal memproses approval Request Stok.',
+    );
+  }
+
+  static Future<({String message, StockRequestRecord? record})>
+      _postStockRequestAction({
+    required String token,
+    required String path,
+    required Map<String, dynamic> body,
+    required String fallbackErr,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: path,
+        token: token,
+        jsonBody: jsonEncode(body),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap =
+          _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        final rawData = jsonMap['data'];
+        return (
+          message: (jsonMap['message'] ?? 'Berhasil.').toString(),
+          record: rawData is Map
+              ? StockRequestRecord.fromJson(Map<String, dynamic>.from(rawData))
+              : null,
+        );
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? fallbackErr).toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message:
+            'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
   static Future<Map<String, dynamic>> _authorizedGetJson({
     required String path,
     required String token,
@@ -708,6 +969,29 @@ class ApiClient {
       warehouseCode: (salesObj['warehouse_code'] ?? '').toString().trim(),
       warehouseName: strOrDash(salesObj['warehouse_name']),
     );
+  }
+
+  static Future<SalesHistoryResponse> fetchOrderHistory({
+    required String token,
+    required String preset,
+    String? startDate,
+    String? endDate,
+  }) async {
+    final Map<String, String> qp = {'preset': preset};
+    if (startDate != null && startDate.isNotEmpty) {
+      qp['start_date'] = startDate;
+    }
+    if (endDate != null && endDate.isNotEmpty) {
+      qp['end_date'] = endDate;
+    }
+    final String query = Uri(queryParameters: qp).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/orders/history?$query',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return SalesHistoryResponse.fromJson(data);
   }
 
   static int _toInt(dynamic value) {

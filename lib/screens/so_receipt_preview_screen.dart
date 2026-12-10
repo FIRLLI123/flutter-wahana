@@ -924,6 +924,7 @@ class _SoReceiptPreviewScreenState extends State<SoReceiptPreviewScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.receipt.printConfig.fisikEnabled) ...[
           // Bar Info Printer Terhubung + Tombol Pengaturan Cepat
           GestureDetector(
             onTap: _openPrinterSetup,
@@ -975,6 +976,7 @@ class _SoReceiptPreviewScreenState extends State<SoReceiptPreviewScreen>
               ),
             ),
           ),
+          ],
 
           // Tombol Bagikan (WA/Tele/SMS) & Print Thermal
           Row(
@@ -1015,6 +1017,7 @@ class _SoReceiptPreviewScreenState extends State<SoReceiptPreviewScreen>
                         ),
                 ),
               ),
+              if (widget.receipt.printConfig.fisikEnabled)
               Expanded(
                 flex: 6,
                 child: GestureDetector(

@@ -10,6 +10,7 @@ import '../widgets/dots_loading_view.dart';
 import '../widgets/neu_box.dart';
 import '../widgets/skeleton_view.dart';
 import '../widgets/slime_refresh_view.dart';
+import 'create_deposit_screen.dart';
 import 'create_so_screen.dart';
 import 'login_screen.dart';
 
@@ -154,9 +155,9 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
 
     final ActiveCheckinInfo? active = data.activeCheckin;
 
-    // Bila sudah check-in di toko ini -> langsung masuk ke halaman Pembuatan SO
+    // Bila sudah check-in di toko ini -> tampilkan popup smooth pilih SO Fisik atau Order Deposit
     if (active != null && active.customerId == data.customer.id) {
-      await _openCreateSoScreen(data.customer, active);
+      await _showChooseOrderTypeSheet(data.customer, active);
       return;
     }
 
@@ -218,7 +219,7 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
         });
 
         _showFloatingToast(outcome.message, isSuccess: true);
-        await _openCreateSoScreen(data.customer, outcome.checkin!);
+        await _showChooseOrderTypeSheet(data.customer, outcome.checkin!);
       }
     } on ApiFailure catch (err) {
       if (!mounted) return;
@@ -296,6 +297,63 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
         'Checkout dari ${previousCheckin.customerName} berhasil. Silakan Check-in sekarang.',
         isSuccess: true,
       );
+      await _loadDashboard();
+    }
+  }
+
+  Future<void> _showChooseOrderTypeSheet(
+    CustomerDetailInfo customer,
+    ActiveCheckinInfo checkin,
+  ) async {
+    final String? chosen = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x660F172A),
+      builder: (ctx) => _ChooseOrderTypeSheet(
+        customerName: customer.name,
+        preferredChannel: widget.orderChannel,
+      ),
+    );
+
+    if (!mounted || chosen == null) return;
+    if (chosen == 'FISIK') {
+      await _openCreateSoScreen(customer, checkin);
+    } else if (chosen == 'DEPOSIT') {
+      await _openCreateDepositScreen(customer, checkin);
+    }
+  }
+
+  Future<void> _openCreateDepositScreen(
+    CustomerDetailInfo customer,
+    ActiveCheckinInfo checkin,
+  ) async {
+    final bool? didCreate = await Navigator.of(context).push<bool>(
+      PageRouteBuilder<bool>(
+        transitionDuration: const Duration(milliseconds: 280),
+        pageBuilder: (_, __, ___) => CreateDepositScreen(
+          customer: customer,
+          checkin: checkin,
+        ),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved =
+              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0.0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+
+    if (!mounted) return;
+    if (didCreate == true) {
       await _loadDashboard();
     }
   }
@@ -1229,7 +1287,7 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
                           ),
                           SizedBox(width: 8.0),
                           Text(
-                            'Lanjut Buat SO',
+                            'Buat Order',
                             style: TextStyle(
                               fontSize: 14.0,
                               fontWeight: FontWeight.w600,
@@ -1541,6 +1599,243 @@ class _CheckoutPreviousOutletSheetState
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Smooth animated bottom sheet pilihan Order Fisik vs Order Deposit setelah Check-in.
+class _ChooseOrderTypeSheet extends StatefulWidget {
+  final String customerName;
+  final String preferredChannel;
+
+  const _ChooseOrderTypeSheet({
+    required this.customerName,
+    this.preferredChannel = 'FISIK',
+  });
+
+  @override
+  State<_ChooseOrderTypeSheet> createState() => _ChooseOrderTypeSheetState();
+}
+
+class _ChooseOrderTypeSheetState extends State<_ChooseOrderTypeSheet>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animCtrl;
+  late final Animation<double> _fade1;
+  late final Animation<Offset> _slide1;
+  late final Animation<double> _fade2;
+  late final Animation<Offset> _slide2;
+
+  @override
+  void initState() {
+    super.initState();
+    _animCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+    );
+    _fade1 = CurvedAnimation(
+      parent: _animCtrl,
+      curve: const Interval(0.0, 0.7, curve: Curves.easeOutCubic),
+    );
+    _slide1 = Tween<Offset>(
+      begin: const Offset(0.0, 0.14),
+      end: Offset.zero,
+    ).animate(_fade1);
+
+    _fade2 = CurvedAnimation(
+      parent: _animCtrl,
+      curve: const Interval(0.18, 1.0, curve: Curves.easeOutCubic),
+    );
+    _slide2 = Tween<Offset>(
+      begin: const Offset(0.0, 0.14),
+      end: Offset.zero,
+    ).animate(_fade2);
+
+    _animCtrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _animCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool preferDeposit =
+        widget.preferredChannel.toUpperCase() == 'DEPOSIT';
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: WahanaColors.bg,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.0)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        18.0,
+        12.0,
+        18.0,
+        MediaQuery.of(context).padding.bottom + 18.0,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 42.0,
+              height: 4.5,
+              decoration: BoxDecoration(
+                color: const Color(0xFFCBD5E1),
+                borderRadius: BorderRadius.circular(4.0),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16.0),
+          const Text(
+            'Pilih Jenis Order',
+            style: TextStyle(
+              fontSize: 17.5,
+              fontWeight: FontWeight.w800,
+              color: WahanaColors.ink,
+            ),
+          ),
+          const SizedBox(height: 3.0),
+          Text(
+            widget.customerName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.0,
+              color: WahanaColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 16.0),
+
+          // Kartu 1: Order Fisik
+          FadeTransition(
+            opacity: _fade1,
+            child: SlideTransition(
+              position: _slide1,
+              child: _optionTile(
+                title: 'Order Fisik (SO)',
+                subtitle: 'SA, Voucher Fisik, & Produk Kanvas Gudang',
+                icon: Icons.shopping_bag_rounded,
+                accent: WahanaColors.maroon,
+                isPreferred: !preferDeposit,
+                onTap: () => Navigator.of(context).pop('FISIK'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12.0),
+
+          // Kartu 2: Order Deposit
+          FadeTransition(
+            opacity: _fade2,
+            child: SlideTransition(
+              position: _slide2,
+              child: _optionTile(
+                title: 'Order Deposit (LA & FINPAY)',
+                subtitle: 'Input saldo LinkAja (DLA) atau FINPAY (DFP)',
+                icon: Icons.account_balance_wallet_rounded,
+                accent: const Color(0xFF0284C7),
+                isPreferred: preferDeposit,
+                onTap: () => Navigator.of(context).pop('DEPOSIT'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10.0),
+
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text(
+              'Batal',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: WahanaColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _optionTile({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color accent,
+    required bool isPreferred,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20.0),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20.0),
+        child: Container(
+          padding: const EdgeInsets.all(16.0),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20.0),
+            border: Border.all(
+              color: isPreferred
+                  ? accent.withOpacity(0.55)
+                  : const Color(0xFFE2E8F0),
+              width: isPreferred ? 1.6 : 1.0,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0D0F172A),
+                blurRadius: 12.0,
+                offset: Offset(0.0, 4.0),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 48.0,
+                height: 48.0,
+                decoration: BoxDecoration(
+                  color: accent.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(14.0),
+                ),
+                child: Icon(icon, color: accent, size: 24.0),
+              ),
+              const SizedBox(width: 14.0),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: WahanaColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 3.0),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: WahanaColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: accent,
+                size: 24.0,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -344,68 +344,103 @@ class GradientTileCatalog {
     ],
   );
 
-  /// Cocokkan preset / kode / judul menu dari `mobile-menus` web ke salah satu 8 ubin gradien PRD.
+  /// Cocokkan preset dari `mobile-menus` web ke salah satu 8 ubin gradien PRD.
+  /// Prioritas UTAMA selalu mengikuti `iconValue` yang dipilih admin di web;
+  /// fallback ke `menuCode`/`menuTitle` hanya bila `iconValue` kosong.
   static GradientTileSpec? resolve({
     required String iconValue,
     String menuCode = '',
     String menuTitle = '',
   }) {
     final String key = iconValue.trim().toLowerCase();
+
+    if (key.isNotEmpty) {
+      switch (key) {
+        case 'cart':
+        case 'order':
+          return order;
+        case 'package':
+        case 'stok':
+          return stok;
+        case 'pnl':
+        case 'chart':
+          return pnl;
+        case 'history':
+        case 'riwayat':
+          return riwayat;
+        case 'outlet':
+        case 'store':
+          return outlet;
+        case 'consignment':
+        case 'konsinyasi':
+          return konsinyasi;
+        case 'truck':
+        case 'kunjungan':
+          return kunjungan;
+        case 'mutation':
+        case 'mutasi':
+          return mutasi;
+        default:
+          // Preset eksplisit lain (tag, voucher, orbit, wallet, perdana, dll.)
+          // tidak boleh di-override oleh menuCode/menuTitle.
+          return null;
+      }
+    }
+
     final String code = menuCode.trim().toLowerCase();
     final String title = menuTitle.trim().toLowerCase();
 
-    if (key == 'cart' || key == 'order' || code.contains('order') || title.contains('order')) {
-      return order;
-    }
-    if (key == 'consignment' ||
-        key == 'konsinyasi' ||
-        code.contains('konsinyasi') ||
-        code.contains('consign') ||
-        title.contains('konsinyasi')) {
+    if (code.contains('order') || title.contains('order')) return order;
+    if (code.contains('konsinyasi') || code.contains('consign') || title.contains('konsinyasi')) {
       return konsinyasi;
     }
-    if (key == 'mutation' ||
-        key == 'mutasi' ||
-        key == 'refresh' ||
-        key == 'swap' ||
-        code.contains('mutasi') ||
-        title.contains('mutasi')) {
-      return mutasi;
-    }
-    if (key == 'package' ||
-        key == 'stok' ||
-        key == 'perdana' ||
-        code.contains('stok') ||
-        code.contains('stock') ||
-        title.contains('stok')) {
-      return stok;
-    }
-    if (key == 'pnl' || key == 'chart' || code.contains('pnl') || title.contains('pnl')) {
-      return pnl;
-    }
-    if (key == 'history' ||
-        key == 'riwayat' ||
-        code.contains('riwayat') ||
-        code.contains('history') ||
-        title.contains('riwayat') ||
-        title.contains('history')) {
+    if (code.contains('mutasi') || title.contains('mutasi')) return mutasi;
+    if (code.contains('stok') || code.contains('stock') || title.contains('stok')) return stok;
+    if (code.contains('pnl') || title.contains('pnl')) return pnl;
+    if (code.contains('riwayat') || code.contains('history') || title.contains('riwayat') || title.contains('history')) {
       return riwayat;
     }
-    if (key == 'outlet' ||
-        key == 'store' ||
-        code.contains('outlet') ||
-        title.contains('outlet')) {
-      return outlet;
-    }
-    if (key == 'truck' ||
-        key == 'kunjungan' ||
-        key == 'map_pin' ||
-        code.contains('kunjungan') ||
-        code.contains('visit') ||
-        title.contains('kunjungan')) {
+    if (code.contains('outlet') || title.contains('outlet')) return outlet;
+    if (code.contains('kunjungan') || code.contains('visit') || title.contains('kunjungan')) {
       return kunjungan;
     }
     return null;
+  }
+
+  /// Warna gradien ubin untuk preset tambahan (1:1 sama dengan MobileMenuController::presetIcons di web).
+  static (Color, Color) fallbackGradientFor(String iconValue) {
+    switch (iconValue.trim().toLowerCase()) {
+      case 'perdana':
+        return (const Color(0xFFE58A00), const Color(0xFFFFC24D));
+      case 'voucher':
+        return (const Color(0xFFD97706), const Color(0xFFFBBF24));
+      case 'orbit':
+        return (const Color(0xFF1D4ED8), const Color(0xFF60A5FA));
+      case 'receipt':
+        return (const Color(0xFF8A1538), const Color(0xFFE0527A));
+      case 'wallet':
+        return (const Color(0xFF0F766E), const Color(0xFF34D399));
+      case 'qr_code':
+        return (const Color(0xFF475569), const Color(0xFF94A3B8));
+      case 'map_pin':
+        return (const Color(0xFF0E8F9B), const Color(0xFF4FD0D8));
+      case 'users':
+        return (const Color(0xFF6D28D9), const Color(0xFFA78BFA));
+      case 'tag':
+        return (const Color(0xFFBE185D), const Color(0xFFF472B6));
+      case 'calendar':
+        return (const Color(0xFF2563C9), const Color(0xFF6EA2F5));
+      case 'refresh':
+        return (const Color(0xFFD9541E), const Color(0xFFFF9A5C));
+      case 'check_circle':
+        return (const Color(0xFF139A83), const Color(0xFF55D6AE));
+      case 'file_text':
+        return (const Color(0xFF6B3FA0), const Color(0xFFB07CE0));
+      case 'sparkles':
+        return (const Color(0xFFC2185B), const Color(0xFFF06A91));
+      default:
+        return (tileOrderStart, tileOrderEnd);
+    }
   }
 }
 
@@ -484,20 +519,19 @@ class GradientTileMenuIcon extends StatelessWidget {
       );
     }
 
-    // Fallback untuk preset lain di web (voucher, orbit, wallet, dll.) -> tetap ubin gradien + ikon putih
+    // Fallback untuk preset lain di web (tag, voucher, orbit, wallet, dll.) -> ubin gradien sesuai preset + ikon putih
+    final (Color fbStart, Color fbEnd) =
+        GradientTileCatalog.fallbackGradientFor(iconValue);
     return ExcludeSemantics(
       child: Container(
         width: tileSize,
         height: tileSize,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(13.0),
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              GradientTileCatalog.tileOrderStart,
-              GradientTileCatalog.tileOrderEnd,
-            ],
+            colors: [fbStart, fbEnd],
           ),
           boxShadow: const [
             BoxShadow(
@@ -512,7 +546,7 @@ class GradientTileMenuIcon extends StatelessWidget {
           iconType: iconType,
           iconValue: iconValue,
           resolvedSvgPath: resolvedSvgPath,
-          size: 24.0,
+          size: glyphSize * 0.85,
           color: Colors.white,
         ),
       ),

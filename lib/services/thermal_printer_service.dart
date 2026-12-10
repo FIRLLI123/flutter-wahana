@@ -390,6 +390,152 @@ class ThermalPrinterService {
     return sb.toString().trim();
   }
 
+  /// Generator ESC/POS untuk Struk REKAP PENJUALAN PER TANGGAL (tanpa info outlet, rapi per tipe produk).
+  static Uint8List buildSalesRecapEscPosBytes({
+    required String periodLabel,
+    required String salesName,
+    required String salesCode,
+    required String tapName,
+    required int totalOrders,
+    required List<SalesRecapLine> lines,
+    String? filterTypeLabel,
+    int paperWidthMm = 58,
+  }) {
+    final int cols = paperWidthMm == 80 ? 48 : 32;
+    final _EscPosWriter w = _EscPosWriter(cols);
+
+    final Map<String, List<SalesRecapLine>> grouped = {};
+    final Map<String, String> typeLabels = {};
+    int grandQty = 0;
+    int grandAmount = 0;
+
+    for (final line in lines) {
+      grouped.putIfAbsent(line.typeKey, () => []).add(line);
+      typeLabels[line.typeKey] = line.typeLabel;
+      grandQty += line.totalQty;
+      grandAmount += line.totalAmount;
+    }
+
+    w.init();
+    w.alignCenter();
+    w.bold(true);
+    w.doubleHeight(true);
+    w.writeln(_sanitizeAscii('PT WAHANA PUTRA YUDHA'));
+    w.doubleHeight(false);
+    w.writeln(_sanitizeAscii('REKAP PENJUALAN SALES'));
+    w.bold(false);
+    if (tapName.trim().isNotEmpty && tapName != '-') {
+      w.writeln(_sanitizeAscii('TAP $tapName'));
+    }
+    w.divider('=');
+
+    w.alignLeft();
+    w.keyValue('Periode', _sanitizeAscii(periodLabel));
+    w.keyValue('Sales', _sanitizeAscii('$salesName ($salesCode)'));
+    w.keyValue('Tipe', _sanitizeAscii(filterTypeLabel ?? 'Semua Tipe'));
+    w.keyValue('Total SO', '$totalOrders Transaksi');
+    w.divider('-');
+
+    for (final entry in grouped.entries) {
+      final String label = (typeLabels[entry.key] ?? entry.key).toUpperCase();
+      int typeQty = 0;
+      int typeAmount = 0;
+
+      w.bold(true);
+      w.writeln(_sanitizeAscii('[ $label ]'));
+      w.bold(false);
+
+      for (final item in entry.value) {
+        typeQty += item.totalQty;
+        typeAmount += item.totalAmount;
+        w.writeln(_sanitizeAscii(item.name));
+        w.twoColumns(
+          '  ${item.totalQty} pcs',
+          _rpPlain(item.totalAmount),
+        );
+      }
+
+      w.divider('.');
+      w.bold(true);
+      w.twoColumns(
+        _sanitizeAscii('Sub $label ($typeQty pcs)'),
+        _rpPlain(typeAmount),
+      );
+      w.bold(false);
+      w.divider('-');
+    }
+
+    w.bold(true);
+    w.twoColumns('Total Qty', '$grandQty pcs');
+    w.doubleHeight(true);
+    w.twoColumns('GRAND TOTAL', _rpPlain(grandAmount));
+    w.doubleHeight(false);
+    w.bold(false);
+    w.divider('=');
+
+    w.alignCenter();
+    w.writeln('Dicetak via WAHANA POS Mobile');
+    w.feed(4);
+
+    return w.toBytes();
+  }
+
+  /// Format teks berbagi (WhatsApp/Share) untuk Rekap Penjualan per Tanggal (tanpa info outlet).
+  static String buildSalesRecapShareText({
+    required String periodLabel,
+    required String salesName,
+    required String salesCode,
+    required String tapName,
+    required int totalOrders,
+    required List<SalesRecapLine> lines,
+    String? filterTypeLabel,
+  }) {
+    final Map<String, List<SalesRecapLine>> grouped = {};
+    final Map<String, String> typeLabels = {};
+    int grandQty = 0;
+    int grandAmount = 0;
+
+    for (final line in lines) {
+      grouped.putIfAbsent(line.typeKey, () => []).add(line);
+      typeLabels[line.typeKey] = line.typeLabel;
+      grandQty += line.totalQty;
+      grandAmount += line.totalAmount;
+    }
+
+    final sb = StringBuffer();
+    sb.writeln('*PT WAHANA PUTRA YUDHA*');
+    sb.writeln('*REKAP PENJUALAN SALES*');
+    if (tapName.trim().isNotEmpty && tapName != '-') {
+      sb.writeln('TAP $tapName');
+    }
+    sb.writeln('--------------------------------');
+    sb.writeln('Periode  : $periodLabel');
+    sb.writeln('Sales    : $salesName ($salesCode)');
+    sb.writeln('Tipe     : ${filterTypeLabel ?? 'Semua Tipe'}');
+    sb.writeln('Total SO : $totalOrders Transaksi');
+    sb.writeln('--------------------------------');
+
+    for (final entry in grouped.entries) {
+      final String label = (typeLabels[entry.key] ?? entry.key).toUpperCase();
+      int typeQty = 0;
+      int typeAmount = 0;
+
+      sb.writeln('*[$label]*');
+      for (final item in entry.value) {
+        typeQty += item.totalQty;
+        typeAmount += item.totalAmount;
+        sb.writeln('• ${item.name} — ${item.totalQty} pcs = *${_rp(item.totalAmount)}*');
+      }
+      sb.writeln('Subtotal $label ($typeQty pcs): *${_rp(typeAmount)}*');
+      sb.writeln('');
+    }
+
+    sb.writeln('--------------------------------');
+    sb.writeln('Total Qty   : $grandQty pcs');
+    sb.writeln('*GRAND TOTAL : ${_rp(grandAmount)}*');
+    return sb.toString().trim();
+  }
+
   static String _rpPlain(int amount) {
     final String digits = amount.abs().toString();
     final StringBuffer sb = StringBuffer();
@@ -411,6 +557,109 @@ class ThermalPrinterService {
         .replaceAll('×', 'x')
         .replaceAll('…', '...')
         .replaceAll(RegExp(r'[^\x20-\x7E]'), '');
+  }
+
+  static Uint8List buildDepositReceiptEscPosBytes(
+    DepositSubmitResult receipt, {
+    int paperWidthMm = 58,
+    String? fallbackSalesName,
+    String? fallbackSalesCode,
+  }) {
+    final int cols = paperWidthMm == 80 ? 48 : 32;
+    final w = _EscPosWriter(cols);
+    final salesName = (receipt.salesName != '-' && receipt.salesName.trim().isNotEmpty)
+        ? receipt.salesName
+        : (fallbackSalesName ?? '-');
+    final salesCode = (receipt.salesCode != '-' && receipt.salesCode.trim().isNotEmpty)
+        ? receipt.salesCode
+        : (fallbackSalesCode ?? '-');
+
+    w.init();
+    w.alignCenter();
+    w.bold(true);
+    w.doubleHeight(true);
+    w.writeln(_sanitizeAscii(receipt.receiptMeta.companyName));
+    w.doubleHeight(false);
+    w.bold(false);
+    w.writeln(_sanitizeAscii(receipt.receiptMeta.companySubtitle));
+    w.writeln(_sanitizeAscii(receipt.receiptMeta.branchLabel));
+    w.divider('=');
+    w.bold(true);
+    w.writeln('BUKTI TRANSAKSI DEPOSIT ${receipt.depositType}');
+    w.bold(false);
+    w.divider('-');
+
+    w.alignLeft();
+    w.keyValue('No. Dep', receipt.depositNumber);
+    w.keyValue('No. AR', receipt.arNumber);
+    w.keyValue('Tipe', 'DEPOSIT ${receipt.depositType}');
+    w.keyValue('Tanggal', '${receipt.depositDate} ${receipt.depositTime}');
+    w.keyValue('Sales', '$salesName ($salesCode)');
+    w.divider('-');
+    w.keyValue('Outlet', receipt.customerName);
+    w.keyValue('Kode', receipt.customerCode);
+    if (receipt.customerNomorRs != null && receipt.customerNomorRs!.trim().isNotEmpty) {
+      w.keyValue('No. RS', receipt.customerNomorRs!);
+    }
+    if (receipt.customerDigiposId != null && receipt.customerDigiposId!.trim().isNotEmpty) {
+      w.keyValue('Digipos', receipt.customerDigiposId!);
+    }
+    w.divider('=');
+    w.bold(true);
+    w.twoColumns('NILAI DEPOSIT', _rp(receipt.amount));
+    w.bold(false);
+    w.twoColumns('Status AR', receipt.arStatus);
+    w.twoColumns('Jatuh Tempo', receipt.dueDate);
+    if (receipt.notes != null && receipt.notes!.trim().isNotEmpty) {
+      w.divider('-');
+      w.writeln('Catatan: ${_sanitizeAscii(receipt.notes!)}');
+    }
+    w.divider('=');
+    w.alignCenter();
+    for (final line in receipt.receiptMeta.footerNote.split('\n')) {
+      w.writeln(_sanitizeAscii(line));
+    }
+    w.feed(4);
+    return w.toBytes();
+  }
+
+  static String formatShareableDepositReceiptText(
+    DepositSubmitResult receipt, {
+    String? fallbackSalesName,
+    String? fallbackSalesCode,
+  }) {
+    final salesName = (receipt.salesName != '-' && receipt.salesName.trim().isNotEmpty)
+        ? receipt.salesName
+        : (fallbackSalesName ?? '-');
+    final salesCode = (receipt.salesCode != '-' && receipt.salesCode.trim().isNotEmpty)
+        ? receipt.salesCode
+        : (fallbackSalesCode ?? '-');
+    final buf = StringBuffer();
+    buf.writeln('*${receipt.receiptMeta.companyName}*');
+    buf.writeln('${receipt.receiptMeta.companySubtitle} - ${receipt.receiptMeta.branchLabel}');
+    buf.writeln('==============================');
+    buf.writeln('*BUKTI ORDER DEPOSIT ${receipt.depositType}*');
+    buf.writeln('No. Deposit : ${receipt.depositNumber}');
+    buf.writeln('No. Faktur  : ${receipt.arNumber}');
+    buf.writeln('Tanggal     : ${receipt.depositDate} ${receipt.depositTime}');
+    buf.writeln('Sales       : $salesName ($salesCode)');
+    buf.writeln('------------------------------');
+    buf.writeln('Outlet      : ${receipt.customerName} (${receipt.customerCode})');
+    if (receipt.customerNomorRs != null && receipt.customerNomorRs!.trim().isNotEmpty) {
+      buf.writeln('Nomor RS    : ${receipt.customerNomorRs}');
+    }
+    if (receipt.customerDigiposId != null && receipt.customerDigiposId!.trim().isNotEmpty) {
+      buf.writeln('ID Digipos  : ${receipt.customerDigiposId}');
+    }
+    buf.writeln('------------------------------');
+    buf.writeln('*TOTAL DEPOSIT: ${_rp(receipt.amount)}*');
+    buf.writeln('Jatuh Tempo : ${receipt.dueDate}');
+    if (receipt.notes != null && receipt.notes!.trim().isNotEmpty) {
+      buf.writeln('Catatan     : ${receipt.notes}');
+    }
+    buf.writeln('==============================');
+    buf.writeln(receipt.receiptMeta.footerNote);
+    return buf.toString();
   }
 }
 

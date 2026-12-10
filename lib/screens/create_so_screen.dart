@@ -218,6 +218,10 @@ class _CreateSoScreenState extends State<CreateSoScreen>
     int deltaQty = 1,
     Offset tapGlobal = Offset.zero,
   }) {
+    if (item.isExpired) {
+      _showToast('Produk ${item.name} sudah expired dan tidak dapat dipesan.');
+      return;
+    }
     final int current = _cartQty[item.id] ?? 0;
     final int nextQty = current + deltaQty;
 
@@ -265,6 +269,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
   }
 
   void _setExactQty(SoProductItem item, int newQty) {
+    if (item.isExpired) return;
     final int clamped = newQty.clamp(0, item.availableQty);
     final int prev = _cartQty[item.id] ?? 0;
     setState(() {
@@ -285,6 +290,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
   }
 
   Future<void> _openQuickQtySheet(SoProductItem item) async {
+    if (item.isExpired) return;
     final int current = _cartQty[item.id] ?? 0;
     final int? chosen = await showModalBottomSheet<int>(
       context: context,
@@ -720,10 +726,20 @@ class _CreateSoScreenState extends State<CreateSoScreen>
   }
 
   Widget _buildCatalogContent(SoCatalogResponse cat) {
-    // Filter daftar produk berdasarkan tipe & kata kunci pencarian
+    // Pisahkan item aktif vs item expired
+    final List<SoProductItem> activeProducts =
+        cat.products.where((p) => !p.isExpired).toList();
+    final List<SoProductItem> expiredProducts =
+        cat.products.where((p) => p.isExpired).toList();
+
+    // Filter daftar produk berdasarkan tipe / tab Expired & kata kunci pencarian
     final String q = _searchQuery.trim().toLowerCase();
-    final List<SoProductItem> filtered = cat.products.where((p) {
-      if (_selectedTypeFilter != 'ALL' && p.typeKey != _selectedTypeFilter) {
+    final List<SoProductItem> sourceList =
+        _selectedTypeFilter == 'EXPIRED' ? expiredProducts : activeProducts;
+    final List<SoProductItem> filtered = sourceList.where((p) {
+      if (_selectedTypeFilter != 'ALL' &&
+          _selectedTypeFilter != 'EXPIRED' &&
+          p.typeKey != _selectedTypeFilter) {
         return false;
       }
       if (q.isNotEmpty) {
@@ -734,18 +750,46 @@ class _CreateSoScreenState extends State<CreateSoScreen>
       return true;
     }).toList();
 
-    // Daftar tipe unik yang ada di gudang sales
-    final List<({String key, String label})> typeTabs = [
-      (key: 'ALL', label: 'Semua (${cat.products.length})'),
+    // Daftar tab dinamis dari Master Tipe Produk (/master/products) + Tab Expired di akhir
+    final List<({String key, String label, bool isExpiredTab})> typeTabs = [
+      (
+        key: 'ALL',
+        label: 'Semua (${activeProducts.length})',
+        isExpiredTab: false,
+      ),
     ];
     final Set<String> seenKeys = {};
-    for (final p in cat.products) {
-      if (seenKeys.add(p.typeKey)) {
-        final int cnt =
-            cat.products.where((x) => x.typeKey == p.typeKey).length;
-        typeTabs.add((key: p.typeKey, label: '${p.typeLabel} ($cnt)'));
+    if (cat.productTypes.isNotEmpty) {
+      for (final t in cat.productTypes) {
+        if (seenKeys.add(t.key)) {
+          final int cnt =
+              activeProducts.where((x) => x.typeKey == t.key).length;
+          typeTabs.add((
+            key: t.key,
+            label: '${t.label} ($cnt)',
+            isExpiredTab: false,
+          ));
+        }
       }
     }
+    // Fallback jika ada item aktif dengan typeKey belum masuk productTypes
+    for (final p in activeProducts) {
+      if (seenKeys.add(p.typeKey)) {
+        final int cnt =
+            activeProducts.where((x) => x.typeKey == p.typeKey).length;
+        typeTabs.add((
+          key: p.typeKey,
+          label: '${p.typeLabel} ($cnt)',
+          isExpiredTab: false,
+        ));
+      }
+    }
+    // Tab khusus Expired di paling kanan
+    typeTabs.add((
+      key: 'EXPIRED',
+      label: 'Expired (${expiredProducts.length})',
+      isExpiredTab: true,
+    ));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -869,7 +913,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
           ),
         ),
 
-        // Filter Tab Tipe Item (Semua, Perdana, Voucher, Modem)
+        // Filter Tab Tipe Item Dinamis (dari Master Tipe Produk + Expired)
         SizedBox(
           height: 40.0,
           child: ListView.separated(
@@ -880,6 +924,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
             itemBuilder: (context, idx) {
               final tab = typeTabs[idx];
               final bool active = _selectedTypeFilter == tab.key;
+              final bool isExpTab = tab.isExpiredTab;
               return GestureDetector(
                 onTap: () => setState(() => _selectedTypeFilter = tab.key),
                 child: AnimatedContainer(
@@ -890,7 +935,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                   ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(12.0),
-                    gradient: active
+                    gradient: active && !isExpTab
                         ? const LinearGradient(
                             colors: [
                               WahanaColors.pillStart,
@@ -898,22 +943,79 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                             ],
                           )
                         : null,
-                    color: active ? null : WahanaColors.skeleton,
+                    color: active
+                        ? (isExpTab ? const Color(0xFF6B7280) : null)
+                        : (isExpTab
+                            ? const Color(0xFFE5E7EB)
+                            : WahanaColors.skeleton),
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    tab.label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: active ? WahanaColors.white : WahanaColors.ink,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isExpTab) ...[
+                        Icon(
+                          Icons.event_busy_rounded,
+                          size: 13.0,
+                          color: active
+                              ? WahanaColors.white
+                              : const Color(0xFF6B7280),
+                        ),
+                        const SizedBox(width: 4.0),
+                      ],
+                      Text(
+                        tab.label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                          color: active
+                              ? WahanaColors.white
+                              : (isExpTab
+                                  ? const Color(0xFF4B5563)
+                                  : WahanaColors.ink),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               );
             },
           ),
         ),
+
+        // Info banner saat tab Expired dibuka
+        if (_selectedTypeFilter == 'EXPIRED' && expiredProducts.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12.0, 2.0, 12.0, 4.0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11.0, vertical: 8.0),
+              decoration: BoxDecoration(
+                color: const Color(0xFFECEFF4),
+                borderRadius: BorderRadius.circular(12.0),
+                border: Border.all(color: const Color(0xFFD1D5DB)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 15.0,
+                    color: Color(0xFF6B7280),
+                  ),
+                  SizedBox(width: 7.0),
+                  Expanded(
+                    child: Text(
+                      'Item di bawah ini sudah melewati masa berlaku (expired) sehingga tidak dapat dimasukkan ke keranjang SO.',
+                      style: TextStyle(
+                        fontSize: 11.0,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF4B5563),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
 
         // Daftar Produk di Gudang Sales
         Expanded(
@@ -1108,135 +1210,197 @@ class _CreateSoScreenState extends State<CreateSoScreen>
     SoProductItem item, {
     required bool canOrder,
   }) {
-    final int inCart = _cartQty[item.id] ?? 0;
+    final bool expired = item.isExpired;
+    final int inCart = expired ? 0 : (_cartQty[item.id] ?? 0);
     final pricing = _resolveProductPricing(item);
     final prog = _selectedProgram;
-    final rule = prog?.rulesByProductId[item.id];
+    final rule = expired ? null : prog?.rulesByProductId[item.id];
 
-    return NeuBox(
-      style: NeuStyle.raised,
-      radius: 18.0,
-      padding: const EdgeInsets.all(13.0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Ubin Foto/Ikon Produk yang akan terbang ke keranjang saat klik Tambah
-          SoProductTileBadge(
-            key: _tileKeyFor(item.id),
-            typeKey: item.typeKey,
-            size: 56.0,
-          ),
-          const SizedBox(width: 12.0),
+    return Opacity(
+      opacity: expired ? 0.72 : 1.0,
+      child: NeuBox(
+        style: expired ? NeuStyle.inset : NeuStyle.raised,
+        radius: 18.0,
+        padding: const EdgeInsets.all(13.0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Ubin Foto/Ikon Produk yang akan terbang ke keranjang saat klik Tambah
+            SoProductTileBadge(
+              key: _tileKeyFor(item.id),
+              typeKey: item.typeKey,
+              size: 56.0,
+              isExpired: expired,
+            ),
+            const SizedBox(width: 12.0),
 
-          // Informasi Nama, Tipe, Stok, & Harga Terkunci
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: WahanaColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 3.0),
-                Wrap(
-                  spacing: 5.0,
-                  runSpacing: 4.0,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _buildSmallTag(
-                      text: item.typeLabel,
-                      bg: WahanaColors.skeleton,
-                      fg: WahanaColors.ink,
+            // Informasi Nama, Tipe, Stok, & Harga Terkunci
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: expired
+                          ? const Color(0xFF6B7280)
+                          : WahanaColors.ink,
                     ),
+                  ),
+                  const SizedBox(height: 3.0),
+                  Wrap(
+                    spacing: 5.0,
+                    runSpacing: 4.0,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _buildSmallTag(
+                        text: item.typeLabel,
+                        bg: expired
+                            ? const Color(0xFFE5E7EB)
+                            : WahanaColors.skeleton,
+                        fg: expired
+                            ? const Color(0xFF6B7280)
+                            : WahanaColors.ink,
+                      ),
+                      if (expired)
+                        _buildSmallTag(
+                          text: item.expiredDate != null &&
+                                  item.expiredDate!.isNotEmpty
+                              ? 'EXPIRED ${item.expiredDate}'
+                              : 'EXPIRED',
+                          bg: const Color(0xFFE5E7EB),
+                          fg: const Color(0xFF4B5563),
+                        ),
+                      Text(
+                        'Stok: ${item.availableQty} ${item.uom}',
+                        style: const TextStyle(
+                          fontSize: 11.0,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5.0),
+
+                  // Harga terkunci (Master Normal vs Promo Program Event)
+                  if (expired) ...[
                     Text(
-                      'Stok: ${item.availableQty} ${item.uom}',
+                      _formatRupiah(item.normalPrice),
                       style: const TextStyle(
-                        fontSize: 11.0,
-                        color: WahanaColors.textSecondary,
+                        fontSize: 13.0,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF9CA3AF),
+                        decoration: TextDecoration.lineThrough,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 5.0),
-
-                // Harga terkunci (Master Normal vs Promo Program Event)
-                if (rule != null && pricing.isPromo) ...[
-                  Row(
-                    children: [
-                      Flexible(
+                  ] else if (rule != null && pricing.isPromo) ...[
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _formatRupiah(pricing.unitPrice),
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: WahanaColors.maroon,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6.0),
+                        if (pricing.unitPrice != item.normalPrice)
+                          Text(
+                            _formatRupiah(item.normalPrice),
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              decoration: TextDecoration.lineThrough,
+                              color: WahanaColors.textSecondary,
+                            ),
+                          ),
+                        const SizedBox(width: 5.0),
+                        _buildSmallTag(
+                          text: 'PROMO',
+                          bg: const Color(0x1EA0243C),
+                          fg: WahanaColors.maroon,
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    Text(
+                      _formatRupiah(item.normalPrice),
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: WahanaColors.ink,
+                      ),
+                    ),
+                    if (rule != null && rule.minQty > 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2.0),
                         child: Text(
-                          _formatRupiah(pricing.unitPrice),
+                          'Promo ${_formatRupiah(rule.promoUnitPrice)} min. ${rule.minQty} pcs',
                           style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 10.2,
+                            fontWeight: FontWeight.w600,
                             color: WahanaColors.maroon,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6.0),
-                      if (pricing.unitPrice != item.normalPrice)
-                        Text(
-                          _formatRupiah(item.normalPrice),
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            decoration: TextDecoration.lineThrough,
-                            color: WahanaColors.textSecondary,
-                          ),
-                        ),
-                      const SizedBox(width: 5.0),
-                      _buildSmallTag(
-                        text: 'PROMO',
-                        bg: const Color(0x1EA0243C),
-                        fg: WahanaColors.maroon,
-                      ),
-                    ],
-                  ),
-                ] else ...[
-                  Text(
-                    _formatRupiah(item.normalPrice),
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: WahanaColors.ink,
-                    ),
-                  ),
-                  if (rule != null && rule.minQty > 1)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2.0),
-                      child: Text(
-                        'Promo ${_formatRupiah(rule.promoUnitPrice)} min. ${rule.minQty} pcs',
-                        style: const TextStyle(
-                          fontSize: 10.2,
-                          fontWeight: FontWeight.w600,
-                          color: WahanaColors.maroon,
-                        ),
-                      ),
-                    ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8.0),
-
-          // Tombol Add Berpegas (jika belum di keranjang) atau Stepper - [Qty] +
-          if (inCart <= 0)
-            SoSpringAddButton(
-              enabled: canOrder && item.availableQty > 0,
-              onAddTap: (tapGlobal) => _addProductWithFlight(
-                item,
-                deltaQty: 1,
-                tapGlobal: tapGlobal,
               ),
-            )
-          else
-            _buildCompactStepper(item, inCart),
-        ],
+            ),
+            const SizedBox(width: 8.0),
+
+            // Item Expired: badge abu-abu nonaktif (tidak bisa masuk keranjang)
+            if (expired)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9.0,
+                  vertical: 6.0,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE5E7EB),
+                  borderRadius: BorderRadius.circular(12.0),
+                  border: Border.all(color: const Color(0xFFD1D5DB)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.block_rounded,
+                      size: 13.0,
+                      color: Color(0xFF6B7280),
+                    ),
+                    SizedBox(width: 4.0),
+                    Text(
+                      'Expired',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            // Tombol Add Berpegas (jika belum di keranjang) atau Stepper - [Qty] +
+            else if (inCart <= 0)
+              SoSpringAddButton(
+                enabled: canOrder && item.availableQty > 0,
+                onAddTap: (tapGlobal) => _addProductWithFlight(
+                  item,
+                  deltaQty: 1,
+                  tapGlobal: tapGlobal,
+                ),
+              )
+            else
+              _buildCompactStepper(item, inCart),
+          ],
+        ),
       ),
     );
   }
