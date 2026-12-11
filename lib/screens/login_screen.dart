@@ -340,13 +340,28 @@ class _LoginScreenState extends State<LoginScreen>
                                         ),
                                       ),
                                       const SizedBox(width: 7.0),
-                                      const Text(
-                                        WahanaStrings.appName,
-                                        style: TextStyle(
-                                          fontSize: 13.0,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 0.8,
-                                          color: WahanaColors.maroon,
+                                      const Text.rich(
+                                        TextSpan(
+                                          children: [
+                                            TextSpan(
+                                              text: 'Velo ',
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.6,
+                                                color: WahanaColors.maroon,
+                                              ),
+                                            ),
+                                            TextSpan(
+                                              text: 'Force',
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800,
+                                                letterSpacing: 0.6,
+                                                color: WahanaColors.logoGreenDark,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],

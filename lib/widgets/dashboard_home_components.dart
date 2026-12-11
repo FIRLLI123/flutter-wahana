@@ -237,11 +237,24 @@ class DashboardMaroonHeader extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(20.0, topInset + 10.0, 14.0, 14.0),
               child: Row(
                 children: [
-                  const ExcludeSemantics(
-                    child: SizedBox(
-                      width: 42.0,
-                      height: 28.0,
-                      child: CustomPaint(painter: _WahanaWLogoPainter()),
+                  Container(
+                    width: 40.0,
+                    height: 40.0,
+                    padding: const EdgeInsets.all(3.5),
+                    decoration: BoxDecoration(
+                      color: WahanaColors.white,
+                      borderRadius: BorderRadius.circular(11.0),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x28000000),
+                          blurRadius: 6.0,
+                          offset: Offset(0.0, 2.0),
+                        ),
+                      ],
+                    ),
+                    child: Image.asset(
+                      'assets/images/logo_wahana.png',
+                      fit: BoxFit.contain,
                     ),
                   ),
                   const SizedBox(width: 12.0),
@@ -372,54 +385,6 @@ class _HeaderWavePainter extends CustomPainter {
   bool shouldRepaint(covariant _HeaderWavePainter oldDelegate) => false;
 }
 
-/// Logo W dengan swoosh melengkung (mengacu pada image.png).
-class _WahanaWLogoPainter extends CustomPainter {
-  const _WahanaWLogoPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double sx = size.width / 42.0;
-    final double sy = size.height / 28.0;
-    canvas.save();
-    canvas.scale(sx, sy);
-
-    // Huruf W tebal putih
-    final Path wPath = Path()
-      ..moveTo(1.5, 4.5)
-      ..lineTo(8.5, 4.5)
-      ..lineTo(12.2, 16.8)
-      ..lineTo(16.6, 4.5)
-      ..lineTo(22.4, 4.5)
-      ..lineTo(26.6, 16.8)
-      ..lineTo(31.2, 4.5)
-      ..lineTo(37.2, 4.5)
-      ..lineTo(29.2, 23.0)
-      ..lineTo(23.5, 23.0)
-      ..lineTo(19.4, 11.8)
-      ..lineTo(15.2, 23.0)
-      ..lineTo(9.4, 23.0)
-      ..close();
-
-    final Paint fill = Paint()
-      ..isAntiAlias = true
-      ..color = WahanaColors.white;
-    canvas.drawPath(wPath, fill);
-
-    // Swoosh melengkung di bawah-kanan W
-    final Path swoosh = Path()
-      ..moveTo(5.0, 24.5)
-      ..cubicTo(17.0, 27.5, 34.0, 21.0, 40.5, 5.5)
-      ..cubicTo(36.0, 17.5, 21.0, 24.5, 6.0, 23.0)
-      ..close();
-    canvas.drawPath(swoosh, fill);
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _WahanaWLogoPainter oldDelegate) => false;
-}
-
 /// 4.2 Kartu Penjualan Hari Ini (gradien marun gelap 135°, count-up, grafik 7 hari).
 class DashboardHeroSalesCard extends StatelessWidget {
   final String salesName;
@@ -525,21 +490,37 @@ class DashboardHeroSalesCard extends StatelessWidget {
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14.0),
                           border: Border.all(
-                            color: WahanaColors.onHero40,
+                            color: WahanaColors.logoGreenBright.withValues(alpha: 0.55),
                             width: 1.0,
                           ),
-                          color: WahanaColors.white.withValues(alpha: 0.08),
+                          color: WahanaColors.logoGreen.withValues(alpha: 0.22),
                         ),
                         alignment: Alignment.center,
-                        child: Text(
-                          clusterLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                            color: WahanaColors.onHero,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6.0,
+                              height: 6.0,
+                              margin: const EdgeInsets.only(right: 5.0),
+                              decoration: const BoxDecoration(
+                                color: WahanaColors.logoGreenBright,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            Flexible(
+                              child: Text(
+                                clusterLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: WahanaColors.onHero,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

@@ -151,7 +151,16 @@ class _TargetRingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = strokeWidth
         ..strokeCap = StrokeCap.round
-        ..color = WahanaColors.primary;
+        ..shader = const SweepGradient(
+          startAngle: -math.pi / 2.0,
+          endAngle: math.pi * 1.5,
+          colors: [
+            WahanaColors.primary,
+            WahanaColors.logoGreen,
+            WahanaColors.primary,
+          ],
+          stops: [0.0, 0.72, 1.0],
+        ).createShader(arcRect);
       canvas.drawArc(
         arcRect,
         -math.pi / 2.0,

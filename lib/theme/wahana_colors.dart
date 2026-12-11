@@ -9,6 +9,10 @@ class WahanaColors {
   // --- Token Palet Baru (PRD Dashboard WAHANA POS) ---
   static const Color primary = Color(0xFF8A1538);
   static const Color primaryDark = Color(0xFF650D2B);
+  static const Color logoGreen = Color(0xFF6CB33F);
+  static const Color logoGreenDark = Color(0xFF4E9A2A);
+  static const Color logoGreenBright = Color(0xFF82D153);
+  static const Color logoGreenSoft = Color(0xFFECF7E4);
   static const Color background = Color(0xFFF3F5FA);
   static const Color card = Color(0xFFFFFFFF);
   static const Color accent = Color(0xFFF06A91);
@@ -37,7 +41,7 @@ class WahanaColors {
   static const Color cardDark = Color(0xFF2D2330);
   static const Color cardDarkCaption = Color(0xFFDCE0EA);
   static const Color skeleton = Color(0xFFE4E8F2);
-  static const Color success = Color(0xFF1F6B45);
+  static const Color success = logoGreenDark;
   static const Color white = card;
   static const Color chartLine = accent;
   static const Color pillStart = primary;

@@ -249,34 +249,34 @@ class _SalesSparklinePainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            WahanaColors.accent.withValues(alpha: 0.25 * clampedProg),
-            WahanaColors.accent.withValues(alpha: 0.0),
+            WahanaColors.logoGreenBright.withValues(alpha: 0.28 * clampedProg),
+            WahanaColors.logoGreenBright.withValues(alpha: 0.0),
           ],
         ).createShader(Rect.fromLTWH(0, 0, size.width, chartHeight));
       canvas.drawPath(fillPath, fillPaint);
 
-      // Garis kurva 3 dp accent, ujung & sambungan bulat
+      // Garis kurva 3 dp hijau cerah logo, ujung & sambungan bulat
       final Paint linePaint = Paint()
         ..isAntiAlias = true
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3.0
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..color = WahanaColors.accent;
+        ..color = WahanaColors.logoGreenBright;
       canvas.drawPath(partialLine, linePaint);
     }
 
-    // Titik hari ini (indeks ke-6): lingkaran putih radius 6 dp + cincin 2 dp accent + denyut
+    // Titik hari ini (indeks ke-6): lingkaran putih radius 6 dp + cincin 2 dp hijau logo + denyut
     final Offset todayPt = pts[6];
     if (dotScale > 0.01) {
       if (pulseActive) {
         final double ringScale = 1.0 + 0.6 * pulseProgress;
-        final double ringAlpha = (1.0 - pulseProgress).clamp(0.0, 1.0) * 0.65;
+        final double ringAlpha = (1.0 - pulseProgress).clamp(0.0, 1.0) * 0.75;
         final Paint pulsePaint = Paint()
           ..isAntiAlias = true
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..color = WahanaColors.accent.withValues(alpha: ringAlpha);
+          ..strokeWidth = 1.8
+          ..color = WahanaColors.logoGreenBright.withValues(alpha: ringAlpha);
         canvas.drawCircle(todayPt, 6.0 * ringScale, pulsePaint);
       }
 
@@ -290,8 +290,8 @@ class _SalesSparklinePainter extends CustomPainter {
       final Paint dotRing = Paint()
         ..isAntiAlias = true
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..color = WahanaColors.accent;
+        ..strokeWidth = 2.2
+        ..color = WahanaColors.logoGreenBright;
       canvas.drawCircle(todayPt, r, dotRing);
     }
 

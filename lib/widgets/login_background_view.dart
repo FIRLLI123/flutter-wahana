@@ -125,6 +125,19 @@ class _LoginBackgroundPainter extends CustomPainter {
       ).createShader(fullRect);
     canvas.drawRect(fullRect, washPaint);
 
+    // Sentuhan soft green wash logo di pojok kiri bawah
+    final double greenWashAlpha = (0.12 + 0.05 * energy).clamp(0.0, 1.0);
+    final Paint greenWashPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.bottomLeft,
+        end: const Alignment(0.8, -0.2),
+        colors: [
+          const Color(0xFF6CB33F).withValues(alpha: greenWashAlpha),
+          const Color(0x006CB33F),
+        ],
+      ).createShader(fullRect);
+    canvas.drawRect(fullRect, greenWashPaint);
+
     const double step = 10.0;
     final double fScale = 264.0 / w;
     final Paint linePaint = Paint()
@@ -154,7 +167,10 @@ class _LoginBackgroundPainter extends CustomPainter {
 
       final double alpha =
           (0.07 + 0.015 * (i % 3) + 0.06 * energy).clamp(0.0, 1.0);
-      linePaint.color = const Color(0xFFA0243C).withValues(alpha: alpha);
+      final Color waveColor = i >= 6
+          ? const Color(0xFF6CB33F)
+          : const Color(0xFFA0243C);
+      linePaint.color = waveColor.withValues(alpha: i >= 6 ? (alpha * 1.45).clamp(0.0, 1.0) : alpha);
       canvas.drawPath(path, linePaint);
     }
   }
