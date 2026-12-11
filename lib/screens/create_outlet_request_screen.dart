@@ -492,8 +492,8 @@ class _CreateOutletRequestScreenState extends State<CreateOutletRequestScreen> {
                         children: [
                           _inputField(
                             controller: _picCtrl,
-                            label: 'Nama Pemilik / PIC',
-                            hint: 'Nama pemilik toko',
+                            label: 'Nama Pemilik (Sesuai KTP)',
+                            hint: 'Nama pemilik toko sesuai KTP',
                             required: true,
                           ),
                           const SizedBox(height: 12.0),
