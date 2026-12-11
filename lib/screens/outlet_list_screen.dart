@@ -132,12 +132,6 @@ class _OutletListScreenState extends State<OutletListScreen> {
     await _onSearchSubmitted(forceReset: true);
   }
 
-  Future<void> _onPjpFilterChanged(String newFilter) async {
-    if (_pjpFilter == newFilter || _loadingInitial || _searching) return;
-    setState(() => _pjpFilter = newFilter);
-    await _loadPage(page: 1, reset: true);
-  }
-
   Future<bool> _loadPage({
     required int page,
     required bool reset,
@@ -301,7 +295,7 @@ class _OutletListScreenState extends State<OutletListScreen> {
               level: 'SALES',
               title: 'Sales',
               description:
-                  'Melihat semua outlet yang masuk jadwal PJP Anda dan bisa langsung Check-in / Order.',
+                  'Melihat seluruh outlet aktif dalam 1 TAP Anda, bisa Check-in / Order, serta mengajukan outlet baru.',
             ),
             OutletScopeRule(
               level: 'SPV',
@@ -713,58 +707,35 @@ class _OutletListScreenState extends State<OutletListScreen> {
                 child: Row(
                   children: [
                     if (_salesLevel == 'SALES') ...[
-                      Expanded(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
+                      GestureDetector(
+                        onTap: _openMyOutletRequests,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12.0,
+                            vertical: 7.0,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEEF2FF),
+                            borderRadius: BorderRadius.circular(12.0),
+                            border: Border.all(
+                              color: const Color(0xFFC7D2FE),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              _buildFilterChip(
-                                label: 'Semua PJP',
-                                active: _pjpFilter == 'ALL',
-                                onTap: () => _onPjpFilterChanged('ALL'),
+                              Icon(
+                                Icons.pending_actions_rounded,
+                                size: 14.0,
+                                color: Color(0xFF4338CA),
                               ),
-                              const SizedBox(width: 7.0),
-                              _buildFilterChip(
-                                label: _todayDay.isNotEmpty
-                                    ? 'PJP Hari Ini ($_todayDay)'
-                                    : 'PJP Hari Ini',
-                                active: _pjpFilter == 'TODAY',
-                                onTap: () => _onPjpFilterChanged('TODAY'),
-                              ),
-                              const SizedBox(width: 7.0),
-                              GestureDetector(
-                                onTap: _openMyOutletRequests,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 11.0,
-                                    vertical: 6.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEEF2FF),
-                                    borderRadius: BorderRadius.circular(12.0),
-                                    border: Border.all(
-                                      color: const Color(0xFFC7D2FE),
-                                    ),
-                                  ),
-                                  child: const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        Icons.pending_actions_rounded,
-                                        size: 13.5,
-                                        color: Color(0xFF4338CA),
-                                      ),
-                                      SizedBox(width: 4.0),
-                                      Text(
-                                        'Pengajuan Saya',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: Color(0xFF3730A3),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              SizedBox(width: 5.0),
+                              Text(
+                                'Pengajuan Outlet Saya',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF3730A3),
                                 ),
                               ),
                             ],
@@ -902,34 +873,6 @@ class _OutletListScreenState extends State<OutletListScreen> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFilterChip({
-    required String label,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.5),
-        decoration: BoxDecoration(
-          color: active ? WahanaColors.maroon : WahanaColors.card,
-          borderRadius: BorderRadius.circular(12.0),
-          border: Border.all(
-            color: active ? WahanaColors.maroon : const Color(0xFFE2E8F0),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: active ? WahanaColors.white : WahanaColors.textPrimary,
-          ),
         ),
       ),
     );

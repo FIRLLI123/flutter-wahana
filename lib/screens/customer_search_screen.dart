@@ -35,12 +35,15 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
 
-  Timer? _debounce;
-  int _minChars = 4;
+  Timer? _cooldownTimer;
+  int _minChars = 2;
   int _searchRequestId = 0;
 
   bool _searching = false;
+  bool _searchCooldown = false;
   bool _hasSearched = false;
+  bool _showingPjpToday = false;
+  String _lastSubmittedKeyword = '';
   bool _checkingOutBanner = false;
   String? _errorMsg;
 
@@ -62,7 +65,7 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _cooldownTimer?.cancel();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     _listAnimCtrl.dispose();
@@ -77,7 +80,7 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
       final init = await ApiClient.fetchOrderFlowInit(token);
       if (!mounted) return;
       setState(() {
-        _minChars = init.minSearchChars > 0 ? init.minSearchChars : 4;
+        _minChars = 2;
         _activeCheckin = init.activeCheckin;
       });
     } on ApiFailure catch (err) {
@@ -92,32 +95,86 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
     }
   }
 
-  void _onSearchChanged(String raw) {
-    _debounce?.cancel();
-    final String trimmed = raw.trim();
-
-    if (trimmed.length < _minChars) {
-      _searchRequestId++;
-      setState(() {
-        _searching = false;
-        _hasSearched = false;
-        _errorMsg = null;
-        _results = const [];
-      });
-      return;
-    }
-
-    setState(() {
-      _searching = true;
-      _errorMsg = null;
-    });
-
-    _debounce = Timer(const Duration(milliseconds: 320), () {
-      _performSearch(trimmed);
+  void _startCooldown() {
+    _cooldownTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _searchCooldown = true);
+    _cooldownTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (mounted) {
+        setState(() => _searchCooldown = false);
+      }
     });
   }
 
-  Future<void> _performSearch(String query) async {
+  void _onSearchSubmitted() {
+    if (_searching || _searchCooldown) return;
+    final String trimmed = _searchCtrl.text.trim();
+
+    if (trimmed.length < _minChars) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Ketik minimal $_minChars huruf untuk mencari outlet.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12.5, color: WahanaColors.white),
+            ),
+            backgroundColor: WahanaColors.cardDark,
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(24.0, 0.0, 24.0, 16.0),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14.0),
+            ),
+            duration: const Duration(milliseconds: 1800),
+          ),
+        );
+      return;
+    }
+
+    if (!_showingPjpToday && trimmed == _lastSubmittedKeyword && _hasSearched) {
+      _searchFocus.unfocus();
+      return;
+    }
+
+    _searchFocus.unfocus();
+    setState(() {
+      _searching = true;
+      _showingPjpToday = false;
+      _lastSubmittedKeyword = trimmed;
+      _errorMsg = null;
+    });
+
+    _performSearch(trimmed, pjpToday: false);
+  }
+
+  void _onLoadPjpToday() {
+    if (_searching || _searchCooldown) return;
+    _searchFocus.unfocus();
+    _searchCtrl.clear();
+    setState(() {
+      _searching = true;
+      _showingPjpToday = true;
+      _lastSubmittedKeyword = '';
+      _errorMsg = null;
+    });
+    _performSearch('', pjpToday: true);
+  }
+
+  void _onClearSearch() {
+    _searchCtrl.clear();
+    _searchRequestId++;
+    setState(() {
+      _searching = false;
+      _hasSearched = false;
+      _showingPjpToday = false;
+      _lastSubmittedKeyword = '';
+      _errorMsg = null;
+      _results = const [];
+    });
+  }
+
+  Future<void> _performSearch(String query, {bool pjpToday = false}) async {
     final int reqId = ++_searchRequestId;
     final String? token = await SessionManager.getToken();
     if (!mounted) return;
@@ -130,6 +187,7 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
       final res = await ApiClient.searchCustomers(
         token: token,
         query: query,
+        pjpToday: pjpToday,
       );
       if (!mounted || reqId != _searchRequestId) return;
 
@@ -137,13 +195,13 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
           MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
       setState(() {
-        _minChars = res.minSearchChars > 0 ? res.minSearchChars : _minChars;
         _results = res.customers;
         _activeCheckin = res.activeCheckin;
         _searching = false;
         _hasSearched = true;
         _errorMsg = null;
       });
+      _startCooldown();
 
       if (!disableAnimations && res.customers.isNotEmpty) {
         _listAnimCtrl.forward(from: 0.0);
@@ -163,6 +221,7 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
         _hasSearched = true;
         _errorMsg = err.message;
       });
+      _startCooldown();
     } catch (e) {
       if (!mounted || reqId != _searchRequestId) return;
       setState(() {
@@ -170,6 +229,7 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
         _hasSearched = true;
         _errorMsg = 'Gagal mencari customer: $e';
       });
+      _startCooldown();
     }
   }
 
@@ -216,9 +276,10 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
           ),
         );
 
-      final String currentQ = _searchCtrl.text.trim();
-      if (currentQ.length >= _minChars) {
-        await _performSearch(currentQ);
+      if (_showingPjpToday) {
+        await _performSearch('', pjpToday: true);
+      } else if (_lastSubmittedKeyword.length >= _minChars) {
+        await _performSearch(_lastSubmittedKeyword, pjpToday: false);
       }
     } on ApiFailure catch (err) {
       if (!mounted) return;
@@ -293,8 +354,6 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
 
   @override
   Widget build(BuildContext context) {
-    final String trimmed = _searchCtrl.text.trim();
-    final int typedLen = trimmed.length;
     final String tapSubtitle = (widget.tapName.isNotEmpty && widget.tapName != '-')
         ? 'Order ${widget.orderChannel} • ${widget.tapName}'
         : 'Order ${widget.orderChannel} • Cari outlet tujuan';
@@ -493,83 +552,195 @@ class _CustomerSearchScreenState extends State<CustomerSearchScreen>
                     ),
             ),
 
-            // 3. Kotak Pencarian Inset Neumorphism
+            // 3. Kotak Pencarian Inset Neumorphism + Tombol Cari Anti-Spam
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8.0),
-              child: NeuBox(
-                style: NeuStyle.inset,
-                radius: 18.0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14.0,
-                  vertical: 3.0,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.search_rounded,
-                      size: 20.0,
-                      color: WahanaColors.maroon,
-                    ),
-                    const SizedBox(width: 10.0),
-                    Expanded(
-                      child: TextField(
-                        controller: _searchCtrl,
-                        focusNode: _searchFocus,
-                        textInputAction: TextInputAction.search,
-                        onChanged: _onSearchChanged,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          color: WahanaColors.ink,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText:
-                              'Ketik min. $_minChars huruf (Nama / Kode / RS / Digipos)',
-                          hintStyle: const TextStyle(
-                            fontSize: 12.5,
-                            color: WahanaColors.textSecondary,
+              padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 8.0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: NeuBox(
+                      style: NeuStyle.inset,
+                      radius: 16.0,
+                      margin: EdgeInsets.zero,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12.0,
+                        vertical: 2.0,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.search_rounded,
+                            size: 19.0,
+                            color: WahanaColors.maroon,
                           ),
-                        ),
+                          const SizedBox(width: 8.0),
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              focusNode: _searchFocus,
+                              enabled: !_searching,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => _onSearchSubmitted(),
+                              onChanged: (_) => setState(() {}),
+                              style: const TextStyle(
+                                fontSize: 13.0,
+                                color: WahanaColors.ink,
+                              ),
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(
+                                  vertical: 11.0,
+                                ),
+                                hintText: 'Cari nama, kode, No. RS, Digipos...',
+                                hintStyle: TextStyle(
+                                  fontSize: 12.0,
+                                  color: WahanaColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (_searchCtrl.text.isNotEmpty)
+                            GestureDetector(
+                              onTap: _searching ? null : _onClearSearch,
+                              child: const Padding(
+                                padding: EdgeInsets.all(4.0),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 17.0,
+                                  color: WahanaColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
-                    if (_searchCtrl.text.isNotEmpty)
-                      GestureDetector(
-                        onTap: () {
-                          _searchCtrl.clear();
-                          _onSearchChanged('');
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.all(6.0),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18.0,
-                            color: WahanaColors.textSecondary,
+                  ),
+                  const SizedBox(width: 8.0),
+                  GestureDetector(
+                    onTap: (_searching || _searchCooldown)
+                        ? null
+                        : _onSearchSubmitted,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 150),
+                      opacity: (_searching || _searchCooldown) ? 0.55 : 1.0,
+                      child: Container(
+                        height: 43.0,
+                        padding: const EdgeInsets.symmetric(horizontal: 15.0),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14.0),
+                          gradient: const LinearGradient(
+                            colors: [
+                              WahanaColors.pillStart,
+                              WahanaColors.pillEnd,
+                            ],
                           ),
                         ),
+                        alignment: Alignment.center,
+                        child: _searching && !_showingPjpToday
+                            ? const SizedBox(
+                                width: 17.0,
+                                height: 17.0,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: WahanaColors.white,
+                                ),
+                              )
+                            : const Text(
+                                'Cari',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: WahanaColors.white,
+                                ),
+                              ),
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                ],
               ),
             ),
 
-            // Indikator karakter kurang dari minimal
-            if (typedLen > 0 && typedLen < _minChars)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20.0, 2.0, 20.0, 4.0),
-                child: Text(
-                  'Ketik ${_minChars - typedLen} karakter lagi untuk mulai mencari…',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: WahanaColors.maroon,
+            // 3b. Pilihan Cepat PJP Hari Ini (Opsi B: dimuat saat diklik)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12.0, 0.0, 12.0, 8.0),
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: (_searching || _searchCooldown)
+                        ? null
+                        : _onLoadPjpToday,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 150),
+                      opacity: (_searching || _searchCooldown) ? 0.6 : 1.0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13.0,
+                          vertical: 7.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _showingPjpToday
+                              ? WahanaColors.logoGreenDark
+                              : WahanaColors.logoGreenSoft,
+                          borderRadius: BorderRadius.circular(12.0),
+                          border: Border.all(
+                            color: _showingPjpToday
+                                ? WahanaColors.logoGreenDark
+                                : WahanaColors.logoGreen.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.today_rounded,
+                              size: 14.5,
+                              color: _showingPjpToday
+                                  ? WahanaColors.white
+                                  : WahanaColors.logoGreenDark,
+                            ),
+                            const SizedBox(width: 6.0),
+                            Text(
+                              'PJP Hari Ini',
+                              style: TextStyle(
+                                fontSize: 12.0,
+                                fontWeight: FontWeight.w700,
+                                color: _showingPjpToday
+                                    ? WahanaColors.white
+                                    : WahanaColors.logoGreenDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  if (_hasSearched) ...[
+                    const SizedBox(width: 8.0),
+                    Expanded(
+                      child: Text(
+                        _showingPjpToday
+                            ? 'Menampilkan ${_results.length} outlet PJP hari ini'
+                            : 'Hasil "$_lastSubmittedKeyword": ${_results.length} outlet',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.2,
+                          fontWeight: FontWeight.w600,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
+            ),
 
             // 4. Area Konten Utama
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 240),
-                child: _buildMainArea(trimmed),
+                child: _buildMainArea(_showingPjpToday ? 'PJP Hari Ini' : _lastSubmittedKeyword),
               ),
             ),
           ],

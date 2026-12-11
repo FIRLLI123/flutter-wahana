@@ -344,10 +344,12 @@ class ApiClient {
   static Future<CustomerSearchResponse> searchCustomers({
     required String token,
     required String query,
+    bool pjpToday = false,
   }) async {
     final encoded = Uri.encodeQueryComponent(query.trim());
+    final pjpParam = pjpToday ? '&pjp_today=1' : '';
     final jsonMap = await _authorizedGetJson(
-      path: '/api/mobile/customers/search?q=$encoded',
+      path: '/api/mobile/customers/search?q=$encoded$pjpParam',
       token: token,
     );
     final data =
