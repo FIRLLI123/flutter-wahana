@@ -1,19 +1,15 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/session_manager.dart';
 import '../theme/wahana_colors.dart';
-import '../widgets/neu_box.dart';
-import '../widgets/wahana_icons.dart';
 import 'dashboard_screen.dart';
 import 'login_screen.dart';
 
-/// Port 1:1 dari SplashActivity.java & activity_splash.xml:
-/// - Timeline 0..3.600 ms (diputar 4.200 ms):
-///   1) Tiga kartu produk (Perdana, Voucher, Orbit) terbang melengkung, berjajar, menyatu ke tengah
-///   2) Berubah menjadi Logo timbul + kilau miring 100°
-///   3) Judul "WAHANA POS" muncul per huruf (stagger 60 ms/huruf)
-///   4) Tagline & teks loading muncul halus, lalu navigasi otomatis sesuai sesi SharedPreferences.
+/// Splash "Velocity Slash" Velo Force:
+/// 1) Tiga bilah huruf W (merah, merah, hijau) menebas masuk satu per satu
+/// 2) Dua garis kecepatan tipis melintas
+/// 3) Judul "Velo Force" muncul per huruf, lalu tagline perusahaan
+/// 4) Progress bar tipis merah->hijau, lalu navigasi otomatis sesuai sesi login.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -23,22 +19,10 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen>
     with SingleTickerProviderStateMixin {
-  static const double _timelineSpanMs = 3600.0;
-  static const int _playbackDurationMs = 4200;
+  static const double _timelineSpanMs = 2700.0;
+  static const int _playbackDurationMs = 2900;
 
-  static const List<double> _cardDelayMs = [0.0, 120.0, 240.0];
-  static const List<double> _cardStartXDp = [-220.0, 0.0, 220.0];
-  static const List<double> _cardStartYDp = [-160.0, 220.0, -160.0];
-  static const List<double> _cardRowXDp = [-76.0, 0.0, 76.0];
-  static const List<WahanaIconType> _cardIcons = [
-    WahanaIconType.perdana,
-    WahanaIconType.voucher,
-    WahanaIconType.orbit,
-  ];
-
-  static const Cubic _easeInOut = Cubic(0.42, 0.0, 0.58, 1.0);
-  static const Cubic _ease = Cubic(0.25, 0.1, 0.25, 1.0);
-  static const Cubic _easeOut = Cubic(0.0, 0.0, 0.58, 1.0);
+  static const Curve _easeOut = Cubic(0.0, 0.0, 0.58, 1.0);
 
   late final AnimationController _controller;
   bool _navigated = false;
@@ -102,8 +86,6 @@ class _SplashScreenState extends State<SplashScreen>
     return ((t - start) / duration).clamp(0.0, 1.0);
   }
 
-  static double _lerp(double a, double b, double k) => a + (b - a) * k;
-
   @override
   void dispose() {
     _controller.dispose();
@@ -112,291 +94,227 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    // Ukuran kartu permukaan 64x84 + gutter 11 = 86x106 dp
-    // Ukuran logo permukaan 124x124 + gutter 20 = 164x164 dp
-    const double cardTotalW = 64.0 + 11.0 * 2;
-    const double cardTotalH = 84.0 + 11.0 * 2;
-    const double logoTotal = 124.0 + 20.0 * 2;
-    const double riseOffsetDp = 16.0;
-
     return Scaffold(
       backgroundColor: WahanaColors.bg,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              physics: const NeverScrollableScrollPhysics(),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: constraints.maxWidth,
-                  minHeight: constraints.maxHeight,
+      body: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final double t = _controller.value * _timelineSpanMs;
+
+          final double tagK = _easeOut.transform(_progress(t, 1650.0, 600.0));
+          final double barK = Curves.easeInOut.transform(
+            _progress(t, 300.0, 2300.0),
+          );
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // Garis kecepatan tipis melintas
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(painter: _StreakPainter(timeMs: t)),
                 ),
+              ),
+
+              SafeArea(
                 child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20.0),
-                    child: AnimatedBuilder(
-                      animation: _controller,
-                      builder: (context, _) {
-                        final double t = _controller.value * _timelineSpanMs;
-
-                        // Logo timeline (1584 -> 1936 -> 2200 ms)
-                        double logoScale;
-                        double logoAlpha;
-                        double logoShadow;
-                        if (t <= 1584.0) {
-                          logoScale = 0.3;
-                          logoAlpha = 0.0;
-                          logoShadow = 0.0;
-                        } else {
-                          logoShadow =
-                              _ease.transform(_progress(t, 1584.0, 616.0));
-                          if (t <= 1936.0) {
-                            final double k =
-                                _ease.transform(_progress(t, 1584.0, 352.0));
-                            logoScale = _lerp(0.3, 1.08, k);
-                            logoAlpha = _lerp(0.0, 1.0, k);
-                          } else if (t < 2200.0) {
-                            final double k =
-                                _ease.transform(_progress(t, 1936.0, 264.0));
-                            logoScale = _lerp(1.08, 1.0, k);
-                            logoAlpha = 1.0;
-                          } else {
-                            logoScale = 1.0;
-                            logoAlpha = 1.0;
-                          }
-                        }
-
-                        final bool shimmerActive = t > 2400.0 && t < 3400.0;
-                        final double shimmerK = shimmerActive
-                            ? _easeInOut.transform(_progress(t, 2400.0, 1000.0))
-                            : 0.0;
-
-                        final double tagK =
-                            _easeOut.transform(_progress(t, 2500.0, 600.0));
-                        final double loadK =
-                            _easeOut.transform(_progress(t, 2400.0, 500.0));
-
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                          SizedBox(
-                            width: 230.0,
-                            height: 130.0,
-                            child: Stack(
-                              clipBehavior: Clip.none,
-                              alignment: Alignment.center,
-                              children: [
-                                for (int i = 0; i < 3; i++)
-                                  _buildAnimatedCard(
-                                    index: i,
-                                    t: t,
-                                    width: cardTotalW,
-                                    height: cardTotalH,
-                                  ),
-                                Opacity(
-                                  opacity: logoAlpha.clamp(0.0, 1.0),
-                                  child: Transform.scale(
-                                    scale: logoScale,
-                                    child: SizedBox(
-                                      width: logoTotal,
-                                      height: logoTotal,
-                                      child: Stack(
-                                        alignment: Alignment.center,
-                                        children: [
-                                          NeuBox(
-                                            style: NeuStyle.gradientLogo,
-                                            radius: 40.0,
-                                            width: logoTotal,
-                                            height: logoTotal,
-                                            shadowProgress: logoShadow,
-                                            alignment: Alignment.center,
-                                            child: const WahanaIcon(
-                                              WahanaIconType.logo,
-                                              size: 64.0,
-                                              color: WahanaColors.white,
-                                            ),
-                                          ),
-                                          if (shimmerActive)
-                                            SizedBox(
-                                              width: 124.0,
-                                              height: 124.0,
-                                              child: CustomPaint(
-                                                painter: _LogoShimmerPainter(
-                                                  progressK: shimmerK,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 150.0,
+                        height: 150.0 * 220.0 / 410.0,
+                        child: CustomPaint(painter: _SlashLogoPainter(timeMs: t)),
+                      ),
+                      const SizedBox(height: 22.0),
+                      _StaggerTitleText(
+                        text: WahanaStrings.splashTitle,
+                        timeMs: t,
+                        curve: _easeOut,
+                      ),
+                      const SizedBox(height: 8.0),
+                      Opacity(
+                        opacity: (tagK * 0.85).clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(0.0, (1.0 - tagK) * 10.0),
+                          child: const Text(
+                            'PT. WAHANA PUTRA YUDHA',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.0,
+                              letterSpacing: 2.0,
+                              color: WahanaColors.textSecondary,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                          const SizedBox(height: 26.0),
-                          _StaggerTitleText(
-                            text: WahanaStrings.splashTitle,
-                            timeMs: t,
-                            riseOffset: riseOffsetDp,
-                            curve: _easeOut,
-                          ),
-                          const SizedBox(height: 4.0),
-                          Opacity(
-                            opacity: tagK.clamp(0.0, 1.0),
-                            child: Transform.translate(
-                              offset: Offset(0.0, (1.0 - tagK) * riseOffsetDp),
-                              child: const Text(
-                                WahanaStrings.splashTagline,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12.0,
-                                  color: WahanaColors.textSecondary,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 34.0),
-                          Opacity(
-                            opacity: loadK.clamp(0.0, 1.0),
-                            child: Transform.translate(
-                              offset: Offset(0.0, (1.0 - loadK) * riseOffsetDp),
-                              child: const Text(
-                                WahanaStrings.splashLoading,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12.0,
-                                  color: WahanaColors.textSecondary,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            );
-          },
-        ),
-      ),
-    );
-  }
 
-  Widget _buildAnimatedCard({
-    required int index,
-    required double t,
-    required double width,
-    required double height,
-  }) {
-    final double u = t - _cardDelayMs[index];
-    double tx;
-    double ty;
-    double rotDeg;
-    double scale;
-    double alpha;
-
-    if (u <= 0.0) {
-      tx = _cardStartXDp[index];
-      ty = _cardStartYDp[index];
-      rotDeg = -25.0;
-      scale = 0.6;
-      alpha = 0.0;
-    } else if (u <= 660.0) {
-      final double k = _easeInOut.transform(_progress(u, 0.0, 660.0));
-      tx = _lerp(_cardStartXDp[index], _cardRowXDp[index], k);
-      ty = _lerp(_cardStartYDp[index], 0.0, k);
-      rotDeg = _lerp(-25.0, 0.0, k);
-      scale = _lerp(0.6, 1.0, k);
-      alpha = _lerp(0.0, 1.0, k);
-    } else if (u <= 1210.0) {
-      tx = _cardRowXDp[index];
-      ty = 0.0;
-      rotDeg = 0.0;
-      scale = 1.0;
-      alpha = 1.0;
-    } else if (u <= 1716.0) {
-      final double k = _easeInOut.transform(_progress(u, 1210.0, 506.0));
-      tx = _lerp(_cardRowXDp[index], 0.0, k);
-      ty = 0.0;
-      rotDeg = 0.0;
-      scale = _lerp(1.0, 0.7, k);
-      alpha = 1.0;
-    } else if (u < 2200.0) {
-      final double k = _easeInOut.transform(_progress(u, 1716.0, 484.0));
-      tx = 0.0;
-      ty = 0.0;
-      rotDeg = 0.0;
-      scale = _lerp(0.7, 0.4, k);
-      alpha = _lerp(1.0, 0.0, k);
-    } else {
-      tx = 0.0;
-      ty = 0.0;
-      rotDeg = 0.0;
-      scale = 0.4;
-      alpha = 0.0;
-    }
-
-    if (alpha <= 0.002) {
-      return const SizedBox.shrink();
-    }
-
-    return Opacity(
-      opacity: alpha.clamp(0.0, 1.0),
-      child: Transform.translate(
-        offset: Offset(tx, ty),
-        child: Transform.rotate(
-          angle: rotDeg * math.pi / 180.0,
-          child: Transform.scale(
-            scale: scale,
-            child: NeuBox(
-              style: NeuStyle.gradient,
-              radius: 16.0,
-              width: width,
-              height: height,
-              alignment: Alignment.center,
-              child: WahanaIcon(
-                _cardIcons[index],
-                size: 30.0,
-                color: WahanaColors.white,
+              // Progress bar tipis merah -> hijau
+              Positioned(
+                left: 56.0,
+                right: 56.0,
+                bottom: MediaQuery.of(context).padding.bottom + 44.0,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3.0),
+                  child: Container(
+                    height: 3.0,
+                    color: const Color(0x33687386),
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: barK,
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFFD41F1A), Color(0xFF6CB33F)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
+/// Tiga bilah huruf W yang menebas masuk (offset dari kiri-atas + sedikit overshoot).
+class _SlashLogoPainter extends CustomPainter {
+  final double timeMs;
+
+  const _SlashLogoPainter({required this.timeMs});
+
+  static const List<double> _startMs = [150.0, 320.0, 500.0];
+  static const double _slashMs = 550.0;
+
+  static const List<List<Offset>> _polys = [
+    [Offset(5, 5), Offset(100, 5), Offset(170, 210), Offset(65, 210)],
+    [Offset(140, 5), Offset(235, 5), Offset(300, 210), Offset(195, 210)],
+    [
+      Offset(270, 75),
+      Offset(315, 5),
+      Offset(385, 5),
+      Offset(400, 30),
+      Offset(310, 180),
+    ],
+  ];
+  static const List<Color> _colors = [
+    Color(0xFFD41F1A),
+    Color(0xFFD41F1A),
+    Color(0xFF6CB33F),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double scale = size.width / 410.0;
+
+    for (int i = 0; i < _polys.length; i++) {
+      final double p =
+          ((timeMs - _startMs[i]) / _slashMs).clamp(0.0, 1.0).toDouble();
+      if (p <= 0.0) continue;
+
+      final double k = Curves.easeOutBack.transform(p);
+      final double dx = (1.0 - k) * -60.0;
+      final double dy = (1.0 - k) * -30.0;
+      final double alpha = (p * 1.8).clamp(0.0, 1.0).toDouble();
+
+      final Path path = Path();
+      final pts = _polys[i];
+      path.moveTo(pts[0].dx * scale + dx, pts[0].dy * scale + dy);
+      for (int j = 1; j < pts.length; j++) {
+        path.lineTo(pts[j].dx * scale + dx, pts[j].dy * scale + dy);
+      }
+      path.close();
+
+      canvas.drawPath(
+        path,
+        Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.fill
+          ..color = _colors[i].withValues(alpha: alpha),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SlashLogoPainter oldDelegate) =>
+      oldDelegate.timeMs != timeMs;
+}
+
+/// Dua garis kecepatan tipis yang melintas horizontal saat bilah W masuk.
+class _StreakPainter extends CustomPainter {
+  final double timeMs;
+
+  const _StreakPainter({required this.timeMs});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _drawStreak(canvas, size, size.height * 0.42, 100.0, 700.0);
+    _drawStreak(canvas, size, size.height * 0.47, 300.0, 700.0);
+  }
+
+  void _drawStreak(
+    Canvas canvas,
+    Size size,
+    double y,
+    double startMs,
+    double durMs,
+  ) {
+    final double p = ((timeMs - startMs) / durMs).clamp(0.0, 1.0).toDouble();
+    if (p <= 0.0 || p >= 1.0) return;
+
+    const double len = 110.0;
+    final double x = -len + (size.width + len) * Curves.easeOut.transform(p);
+    final double alpha = (p < 0.3 ? p / 0.3 : (1.0 - p) / 0.7).clamp(0.0, 1.0);
+
+    final Rect rect = Rect.fromLTWH(x, y, len, 2.0);
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            const Color(0x00D41F1A),
+            Color.fromRGBO(212, 31, 26, 0.55 * alpha),
+            const Color(0x00D41F1A),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _StreakPainter oldDelegate) =>
+      oldDelegate.timeMs != timeMs;
+}
+
 class _StaggerTitleText extends StatelessWidget {
-  static const double _startBaseMs = 1900.0;
+  static const double _startBaseMs = 1000.0;
   static const double _stepPerCharMs = 60.0;
-  static const double _charDurationMs = 500.0;
+  static const double _charDurationMs = 450.0;
 
   final String text;
   final double timeMs;
-  final double riseOffset;
   final Curve curve;
 
   const _StaggerTitleText({
     required this.text,
     required this.timeMs,
-    required this.riseOffset,
     required this.curve,
   });
 
   @override
   Widget build(BuildContext context) {
     const TextStyle style = TextStyle(
-      fontSize: 26.0,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 26.0 * 0.08,
+      fontSize: 28.0,
+      fontWeight: FontWeight.w800,
+      letterSpacing: 0.6,
       color: WahanaColors.ink,
     );
 
@@ -406,7 +324,7 @@ class _StaggerTitleText extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: List<Widget>.generate(text.length, (i) {
-            final String ch = text[i];
+            final String ch = text[i] == ' ' ? '\u00A0' : text[i];
             final double start = _startBaseMs + _stepPerCharMs * i;
             final double rawP =
                 ((timeMs - start) / _charDurationMs).clamp(0.0, 1.0);
@@ -415,7 +333,7 @@ class _StaggerTitleText extends StatelessWidget {
             return Opacity(
               opacity: k.clamp(0.0, 1.0),
               child: Transform.translate(
-                offset: Offset(0.0, (1.0 - k) * riseOffset),
+                offset: Offset(0.0, (1.0 - k) * 12.0),
                 child: Text(ch, style: style),
               ),
             );
@@ -423,49 +341,5 @@ class _StaggerTitleText extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _LogoShimmerPainter extends CustomPainter {
-  final double progressK;
-
-  const _LogoShimmerPainter({required this.progressK});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
-
-    final Rect bounds = Offset.zero & size;
-    final RRect clipRRect =
-        RRect.fromRectAndRadius(bounds, const Radius.circular(40.0));
-
-    final double bandW = 0.40 * size.width;
-    const double rad = 10.0 * math.pi / 180.0;
-    final double endX = bandW * math.cos(rad);
-    final double endY = bandW * math.sin(rad);
-    final double tx = (-0.60 + 1.90 * progressK) * size.width;
-
-    final Paint paint = Paint()
-      ..isAntiAlias = true
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: const [
-          Color(0x00FFFFFF),
-          Color(0x99FFFFFF),
-          Color(0x00FFFFFF),
-        ],
-        stops: const [0.0, 0.5, 1.0],
-      ).createShader(Rect.fromLTWH(tx, 0.0, endX, endY == 0 ? 1.0 : endY));
-
-    canvas.save();
-    canvas.clipRRect(clipRRect);
-    canvas.drawRect(bounds, paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _LogoShimmerPainter oldDelegate) {
-    return oldDelegate.progressK != progressK;
   }
 }

@@ -48,10 +48,10 @@ class WahanaColors {
 class WahanaStrings {
   WahanaStrings._();
 
-  static const String appName = 'WAHANA POS';
-  static const String tagline = 'PT Wahana Putra Yudha';
-  static const String splashTitle = 'WAHANA POS';
-  static const String splashTagline = 'PT Wahana Putra Yudha';
+  static const String appName = 'Velo Force';
+  static const String tagline = 'PT. Wahana Putra Yudha';
+  static const String splashTitle = 'Velo Force';
+  static const String splashTagline = 'PT. Wahana Putra Yudha';
   static const String splashLoading = 'Menyiapkan outlet…';
 
   static const String tabHome = 'Beranda';

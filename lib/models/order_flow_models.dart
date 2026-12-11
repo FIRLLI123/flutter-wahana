@@ -369,6 +369,8 @@ class CustomerDashboardData {
   final CustomerArSummary arSummary;
   final List<CustomerRecentOrder> recentOrders;
   final ActiveCheckinInfo? activeCheckin;
+  final bool canTransact;
+  final String salesLevel;
 
   const CustomerDashboardData({
     required this.customer,
@@ -376,6 +378,8 @@ class CustomerDashboardData {
     required this.arSummary,
     required this.recentOrders,
     this.activeCheckin,
+    this.canTransact = true,
+    this.salesLevel = 'SALES',
   });
 
   factory CustomerDashboardData.fromJson(Map<String, dynamic> data) {
@@ -405,6 +409,8 @@ class CustomerDashboardData {
       activeCheckin: rawCheckin is Map
           ? ActiveCheckinInfo.fromJson(Map<String, dynamic>.from(rawCheckin))
           : null,
+      canTransact: data['can_transact'] == null ? true : data['can_transact'] == true,
+      salesLevel: (data['sales_level'] ?? 'SALES').toString().toUpperCase(),
     );
   }
 }
@@ -1766,6 +1772,297 @@ class SpvStockRequestsData {
     return SpvStockRequestsData(
       tab: (data['tab'] ?? 'pending').toString(),
       pendingCount: _asInt(data['pending_count']),
+      requests: list,
+    );
+  }
+}
+
+// =====================================================================
+// MODUL DAFTAR OUTLET (PAGINASI & SCOPE PER LEVEL JABATAN)
+// =====================================================================
+
+class OutletScopeRule {
+  final String level;
+  final String title;
+  final String description;
+
+  const OutletScopeRule({
+    required this.level,
+    required this.title,
+    required this.description,
+  });
+
+  factory OutletScopeRule.fromJson(Map<String, dynamic> json) {
+    return OutletScopeRule(
+      level: (json['level'] ?? '').toString().toUpperCase(),
+      title: (json['title'] ?? '-').toString(),
+      description: (json['description'] ?? '').toString(),
+    );
+  }
+}
+
+class OutletListItem {
+  final int id;
+  final String code;
+  final String name;
+  final String ownerName;
+  final String phone;
+  final String nomorRs;
+  final String digiposId;
+  final String address;
+  final int tapId;
+  final String tapName;
+  final int creditLimit;
+  final List<String> pjpDays;
+  final bool isPjpToday;
+  final bool isCheckedInHere;
+
+  const OutletListItem({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.ownerName = '',
+    this.phone = '',
+    this.nomorRs = '',
+    this.digiposId = '',
+    this.address = '',
+    this.tapId = 0,
+    this.tapName = '-',
+    this.creditLimit = 0,
+    this.pjpDays = const [],
+    this.isPjpToday = false,
+    this.isCheckedInHere = false,
+  });
+
+  factory OutletListItem.fromJson(Map<String, dynamic> json) {
+    final rawDays = json['pjp_days'];
+    final days = rawDays is List
+        ? rawDays.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+
+    return OutletListItem(
+      id: _asInt(json['id']),
+      code: (json['code'] ?? '-').toString(),
+      name: (json['name'] ?? '-').toString(),
+      ownerName: (json['owner_name'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      nomorRs: (json['nomor_rs'] ?? '').toString(),
+      digiposId: (json['digipos_id'] ?? '').toString(),
+      address: (json['address'] ?? '').toString(),
+      tapId: _asInt(json['tap_id']),
+      tapName: (json['tap_name'] ?? '-').toString(),
+      creditLimit: _asInt(json['credit_limit']),
+      pjpDays: days,
+      isPjpToday: json['is_pjp_today'] == true,
+      isCheckedInHere: json['is_checked_in_here'] == true,
+    );
+  }
+}
+
+class OutletListResponse {
+  final List<OutletListItem> items;
+  final int currentPage;
+  final int perPage;
+  final int total;
+  final int lastPage;
+  final bool hasMore;
+  final String salesLevel;
+  final String scopeLabel;
+  final String scopeSummary;
+  final List<OutletScopeRule> scopeRules;
+  final bool canTransact;
+  final String todayDay;
+
+  const OutletListResponse({
+    required this.items,
+    required this.currentPage,
+    required this.perPage,
+    required this.total,
+    required this.lastPage,
+    required this.hasMore,
+    required this.salesLevel,
+    required this.scopeLabel,
+    required this.scopeSummary,
+    required this.scopeRules,
+    required this.canTransact,
+    required this.todayDay,
+  });
+
+  factory OutletListResponse.fromJson(Map<String, dynamic> data) {
+    final rawItems = data['items'];
+    final items = rawItems is List
+        ? rawItems
+            .whereType<Map>()
+            .map((e) => OutletListItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <OutletListItem>[];
+
+    final pag =
+        (data['pagination'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final scope =
+        (data['scope'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rawRules = scope['rules'];
+    final rules = rawRules is List
+        ? rawRules
+            .whereType<Map>()
+            .map((e) => OutletScopeRule.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <OutletScopeRule>[];
+
+    return OutletListResponse(
+      items: items,
+      currentPage: _asInt(pag['current_page'], fallback: 1),
+      perPage: _asInt(pag['per_page'], fallback: 20),
+      total: _asInt(pag['total']),
+      lastPage: _asInt(pag['last_page'], fallback: 1),
+      hasMore: pag['has_more'] == true,
+      salesLevel: (scope['sales_level'] ?? 'SALES').toString().toUpperCase(),
+      scopeLabel: (scope['scope_label'] ?? 'Daftar Outlet').toString(),
+      scopeSummary: (scope['scope_summary'] ?? '').toString(),
+      scopeRules: rules,
+      canTransact: data['can_transact'] == true,
+      todayDay: (data['today_day'] ?? '').toString(),
+    );
+  }
+}
+
+// =====================================================================
+// MODUL PENGAJUAN OUTLET BARU (KHUSUS SALES -> PENDING -> APPROVAL WEB)
+// =====================================================================
+
+class RegionOption {
+  final int id;
+  final String name;
+
+  const RegionOption({required this.id, required this.name});
+
+  factory RegionOption.fromJson(Map<String, dynamic> json) {
+    return RegionOption(
+      id: _asInt(json['id']),
+      name: (json['name'] ?? '').toString(),
+    );
+  }
+}
+
+class OutletRequestRecord {
+  final int id;
+  final String requestCode;
+  final String name;
+  final String nomorRs;
+  final bool isDigipos;
+  final String digiposId;
+  final String customerPic;
+  final String phone;
+  final String customerKtp;
+  final String npwp;
+  final String alamatNpwp;
+  final String provinsiName;
+  final String kotaName;
+  final String kecamatanName;
+  final String address;
+  final double latitude;
+  final double longitude;
+  final String notes;
+  final String status; // PENDING | APPROVED | REJECTED
+  final int? approvedCustomerId;
+  final String approvedCustomerCode;
+  final String approvedHariPjp;
+  final String reviewedByName;
+  final String? reviewedAtLabel;
+  final String rejectionReason;
+  final String createdAtLabel;
+
+  const OutletRequestRecord({
+    required this.id,
+    required this.requestCode,
+    required this.name,
+    this.nomorRs = '',
+    this.isDigipos = false,
+    this.digiposId = '',
+    this.customerPic = '',
+    this.phone = '',
+    this.customerKtp = '',
+    this.npwp = '',
+    this.alamatNpwp = '',
+    this.provinsiName = '',
+    this.kotaName = '',
+    this.kecamatanName = '',
+    this.address = '',
+    this.latitude = 0.0,
+    this.longitude = 0.0,
+    this.notes = '',
+    this.status = 'PENDING',
+    this.approvedCustomerId,
+    this.approvedCustomerCode = '',
+    this.approvedHariPjp = '',
+    this.reviewedByName = '',
+    this.reviewedAtLabel,
+    this.rejectionReason = '',
+    this.createdAtLabel = '-',
+  });
+
+  factory OutletRequestRecord.fromJson(Map<String, dynamic> json) {
+    return OutletRequestRecord(
+      id: _asInt(json['id']),
+      requestCode: (json['request_code'] ?? '-').toString(),
+      name: (json['name'] ?? '-').toString(),
+      nomorRs: (json['nomor_rs'] ?? '').toString(),
+      isDigipos: json['is_digipos'] == true || json['is_digipos'] == 1,
+      digiposId: (json['digipos_id'] ?? '').toString(),
+      customerPic: (json['customer_pic'] ?? '').toString(),
+      phone: (json['phone'] ?? '').toString(),
+      customerKtp: (json['customer_ktp'] ?? '').toString(),
+      npwp: (json['npwp'] ?? '').toString(),
+      alamatNpwp: (json['alamat_npwp'] ?? '').toString(),
+      provinsiName: (json['provinsi_name'] ?? '').toString(),
+      kotaName: (json['kota_name'] ?? '').toString(),
+      kecamatanName: (json['kecamatan_name'] ?? '').toString(),
+      address: (json['address'] ?? '').toString(),
+      latitude: _asDoubleOrNull(json['latitude']) ?? 0.0,
+      longitude: _asDoubleOrNull(json['longitude']) ?? 0.0,
+      notes: (json['notes'] ?? '').toString(),
+      status: (json['status'] ?? 'PENDING').toString().toUpperCase(),
+      approvedCustomerId: json['approved_customer_id'] != null
+          ? _asInt(json['approved_customer_id'])
+          : null,
+      approvedCustomerCode: (json['approved_customer_code'] ?? '').toString(),
+      approvedHariPjp: (json['approved_hari_pjp'] ?? '').toString(),
+      reviewedByName: (json['reviewed_by_name'] ?? '').toString(),
+      reviewedAtLabel: json['reviewed_at_label']?.toString(),
+      rejectionReason: (json['rejection_reason'] ?? '').toString(),
+      createdAtLabel: (json['created_at_label'] ?? '-').toString(),
+    );
+  }
+}
+
+class MyOutletRequestsData {
+  final int pendingCount;
+  final int approvedCount;
+  final int rejectedCount;
+  final List<OutletRequestRecord> requests;
+
+  const MyOutletRequestsData({
+    this.pendingCount = 0,
+    this.approvedCount = 0,
+    this.rejectedCount = 0,
+    this.requests = const [],
+  });
+
+  factory MyOutletRequestsData.fromJson(Map<String, dynamic> data) {
+    final counts =
+        (data['counts'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rawList = data['requests'];
+    final list = rawList is List
+        ? rawList
+            .whereType<Map>()
+            .map((e) => OutletRequestRecord.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <OutletRequestRecord>[];
+
+    return MyOutletRequestsData(
+      pendingCount: _asInt(counts['pending']),
+      approvedCount: _asInt(counts['approved']),
+      rejectedCount: _asInt(counts['rejected']),
       requests: list,
     );
   }

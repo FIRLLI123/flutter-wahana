@@ -994,6 +994,151 @@ class ApiClient {
     return SalesHistoryResponse.fromJson(data);
   }
 
+  static Future<OutletListResponse> fetchOutletList({
+    required String token,
+    int page = 1,
+    int perPage = 20,
+    String search = '',
+    String pjpFilter = 'ALL',
+  }) async {
+    final Map<String, String> qp = {
+      'page': page.toString(),
+      'per_page': perPage.toString(),
+      'pjp_filter': pjpFilter,
+    };
+    if (search.trim().isNotEmpty) {
+      qp['search'] = search.trim();
+    }
+    final String query = Uri(queryParameters: qp).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/outlets?$query',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return OutletListResponse.fromJson(data);
+  }
+
+  static Future<({String tapName, String salesName, List<RegionOption> provinces})>
+      fetchOutletProvinces({required String token}) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/outlet-requests/provinces',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final raw = data['provinces'];
+    final list = raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) => RegionOption.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <RegionOption>[];
+    return (
+      tapName: (data['tap_name'] ?? '-').toString(),
+      salesName: (data['sales_name'] ?? '-').toString(),
+      provinces: list,
+    );
+  }
+
+  static Future<List<RegionOption>> fetchOutletCities({
+    required String token,
+    required int provinsiId,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/outlet-requests/cities?provinsi_id=$provinsiId',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final raw = data['cities'];
+    return raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) => RegionOption.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <RegionOption>[];
+  }
+
+  static Future<List<RegionOption>> fetchOutletDistricts({
+    required String token,
+    required int kotaKabId,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/outlet-requests/districts?kota_kab_id=$kotaKabId',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final raw = data['districts'];
+    return raw is List
+        ? raw
+            .whereType<Map>()
+            .map((e) => RegionOption.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <RegionOption>[];
+  }
+
+  static Future<MyOutletRequestsData> fetchMyOutletRequests({
+    required String token,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/outlet-requests/my',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MyOutletRequestsData.fromJson(data);
+  }
+
+  static Future<({String message, String requestCode})> submitOutletRequest({
+    required String token,
+    required Map<String, dynamic> payload,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: '/api/mobile/outlet-requests/submit',
+        token: token,
+        jsonBody: jsonEncode(payload),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap =
+          _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        final data =
+            (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+        return (
+          message: (jsonMap['message'] ?? 'Pengajuan outlet berhasil dikirim.')
+              .toString(),
+          requestCode: (data['request_code'] ?? '-').toString(),
+        );
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ?? 'Gagal mengirim pengajuan outlet.')
+            .toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message:
+            'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
   static int _toInt(dynamic value) {
     if (value is int) return value;
     if (value is num) return value.toInt();

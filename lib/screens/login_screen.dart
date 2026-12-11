@@ -324,22 +324,27 @@ class _LoginScreenState extends State<LoginScreen>
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  // Lencana merek ringkas WAHANA POS
+                                  // Lencana merek ringkas Velo Force + Logo Resmi
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
-                                    children: const [
-                                      WahanaIcon(
-                                        WahanaIconType.logo,
-                                        size: 18.0,
-                                        color: WahanaColors.maroon,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius:
+                                            BorderRadius.circular(7.0),
+                                        child: Image.asset(
+                                          'assets/images/logo_wahana.png',
+                                          width: 24.0,
+                                          height: 24.0,
+                                          fit: BoxFit.contain,
+                                        ),
                                       ),
-                                      SizedBox(width: 6.0),
-                                      Text(
+                                      const SizedBox(width: 7.0),
+                                      const Text(
                                         WahanaStrings.appName,
                                         style: TextStyle(
-                                          fontSize: 12.0,
-                                          fontWeight: FontWeight.w500,
-                                          letterSpacing: 12.0 * 0.08,
+                                          fontSize: 13.0,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.8,
                                           color: WahanaColors.maroon,
                                         ),
                                       ),

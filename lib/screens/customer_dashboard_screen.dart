@@ -18,12 +18,14 @@ class CustomerDashboardScreen extends StatefulWidget {
   final int customerId;
   final String initialCustomerName;
   final String orderChannel;
+  final bool readOnly;
 
   const CustomerDashboardScreen({
     super.key,
     required this.customerId,
     this.initialCustomerName = 'Dashboard Outlet',
     this.orderChannel = 'FISIK',
+    this.readOnly = false,
   });
 
   @override
@@ -536,9 +538,49 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
             ),
 
             // Sticky Action Bar Bawah (Check-in / Lanjut SO / Checkout)
-            if (!_loading && data != null) _buildBottomActionBar(data),
+            // Untuk level selain SALES (SPV / BM / GM) -> Mode Lihat (Read-Only)
+            if (!_loading && data != null)
+              (widget.readOnly || !data.canTransact)
+                  ? _buildReadOnlyFooter(data)
+                  : _buildBottomActionBar(data),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildReadOnlyFooter(CustomerDashboardData data) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        16.0,
+        10.0,
+        16.0,
+        MediaQuery.of(context).padding.bottom + 10.0,
+      ),
+      decoration: const BoxDecoration(
+        color: WahanaColors.bg,
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1.0),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.visibility_outlined,
+            size: 15.0,
+            color: WahanaColors.textSecondary,
+          ),
+          const SizedBox(width: 6.0),
+          Text(
+            'Mode Lihat (${data.salesLevel}) • Hanya informasi outlet',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: WahanaColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }
