@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api_client.dart';
 import '../api/session_manager.dart';
+import '../config/app_version.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dots_loading_view.dart';
 import '../widgets/login_background_view.dart';
@@ -642,6 +643,16 @@ class _LoginScreenState extends State<LoginScreen>
                                               color: WahanaColors.white,
                                             ),
                                           ),
+                                  ),
+                                  const SizedBox(height: 12.0),
+                                  Text(
+                                    AppVersion.fullLabel,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 11.0,
+                                      color: WahanaColors.textSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
                                 ],
                               ),

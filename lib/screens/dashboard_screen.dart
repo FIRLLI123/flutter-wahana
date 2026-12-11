@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../api/session_manager.dart';
+import '../config/app_version.dart';
 import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
 import '../models/order_flow_models.dart';
@@ -2352,6 +2353,20 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
               ),
             ],
+          ),
+        ),
+
+        // 7. Info Versi Aplikasi (ringkas di bawah Tab Profil)
+        Padding(
+          padding: const EdgeInsets.only(top: 10.0, bottom: 4.0),
+          child: Text(
+            '${AppVersion.fullLabel} • PT. Wahana Putra Yudha',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 11.0,
+              color: WahanaColors.textSecondary,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],

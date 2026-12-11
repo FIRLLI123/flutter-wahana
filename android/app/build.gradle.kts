@@ -5,6 +5,16 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Baca otomatis versi, buildNumber, dan env dari 1 file: lib/config/app_version.dart
+val appVersionFile = rootProject.file("../lib/config/app_version.dart")
+val appVersionContent = if (appVersionFile.exists()) appVersionFile.readText() else ""
+val parsedVersionName = Regex("""version\s*=\s*'([^']+)'""").find(appVersionContent)?.groupValues?.get(1)
+    ?: (flutter.versionName ?: "1.0.0")
+val parsedVersionCode = Regex("""buildNumber\s*=\s*(\d+)""").find(appVersionContent)?.groupValues?.get(1)?.toIntOrNull()
+    ?: flutter.versionCode
+val parsedAppEnv = Regex("""env\s*=\s*'([^']*)'""").find(appVersionContent)?.groupValues?.get(1)?.trim()
+    ?: "staging"
+
 android {
     namespace = "com.example.demo_erp4"
     compileSdk = flutter.compileSdkVersion
@@ -26,8 +36,8 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
-        versionName = flutter.versionName
+        versionCode = parsedVersionCode
+        versionName = parsedVersionName
     }
 
     buildTypes {
@@ -41,4 +51,32 @@ android {
 
 flutter {
     source = "../.."
+}
+
+// Otomatis salin hasil APK ke nama rapi: velo-force-<env>-v<version>.apk
+afterEvaluate {
+    val envPart = if (parsedAppEnv.isNotEmpty()) "-$parsedAppEnv" else ""
+    val flutterApkDir = rootProject.file("../build/app/outputs/flutter-apk")
+
+    tasks.findByName("assembleRelease")?.doLast {
+        val srcApk = file("${layout.buildDirectory.get().asFile}/outputs/apk/release/app-release.apk")
+        val targetName = "velo-force${envPart}-v${parsedVersionName}.apk"
+        if (srcApk.exists()) {
+            flutterApkDir.mkdirs()
+            val dstApk = File(flutterApkDir, targetName)
+            srcApk.copyTo(dstApk, overwrite = true)
+            println("✓ APK Velo Force siap: ${dstApk.absolutePath}")
+        }
+    }
+
+    tasks.findByName("assembleDebug")?.doLast {
+        val srcApk = file("${layout.buildDirectory.get().asFile}/outputs/apk/debug/app-debug.apk")
+        val targetName = "velo-force${envPart}-v${parsedVersionName}-debug.apk"
+        if (srcApk.exists()) {
+            flutterApkDir.mkdirs()
+            val dstApk = File(flutterApkDir, targetName)
+            srcApk.copyTo(dstApk, overwrite = true)
+            println("✓ APK Velo Force (Debug) siap: ${dstApk.absolutePath}")
+        }
+    }
 }

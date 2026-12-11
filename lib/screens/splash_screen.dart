@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/session_manager.dart';
+import '../config/app_version.dart';
 import '../theme/wahana_colors.dart';
 import 'dashboard_screen.dart';
 import 'login_screen.dart';
@@ -154,28 +155,44 @@ class _SplashScreenState extends State<SplashScreen>
                 ),
               ),
 
-              // Progress bar tipis merah -> hijau
+              // Progress bar tipis merah -> hijau + teks versi kecil di bawah
               Positioned(
                 left: 56.0,
                 right: 56.0,
-                bottom: MediaQuery.of(context).padding.bottom + 44.0,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(3.0),
-                  child: Container(
-                    height: 3.0,
-                    color: const Color(0x33687386),
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: barK,
+                bottom: MediaQuery.of(context).padding.bottom + 24.0,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3.0),
                       child: Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Color(0xFFD41F1A), Color(0xFF6CB33F)],
+                        height: 3.0,
+                        color: const Color(0x33687386),
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: barK,
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [Color(0xFFD41F1A), Color(0xFF6CB33F)],
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 12.0),
+                    Text(
+                      AppVersion.shortLabel,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 0.8,
+                        color: WahanaColors.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
