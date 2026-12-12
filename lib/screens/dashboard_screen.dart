@@ -7,6 +7,7 @@ import '../api/session_manager.dart';
 import '../config/app_version.dart';
 import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
+import '../models/mobile_stats_models.dart';
 import '../models/order_flow_models.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dashboard_home_components.dart';
@@ -74,6 +75,12 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _appResumed = true;
   int _homePlayTrigger = 0;
   int _statsPlayTrigger = 0;
+
+  // State Tab 1: Statistik Dinamis
+  String _statsPeriod = '7D'; // 7D | THIS_MONTH | LAST_MONTH
+  bool _loadingStats = false;
+  String? _statsError;
+  MobileStatsResponse? _statsData;
 
   // State Tab Notifikasi (Aktivitas Sales: Hari Ini, Kemarin, 7 Hari)
   String _activityFilter = 'today'; // 'today' | 'yesterday' | '7days'
@@ -437,6 +444,10 @@ class _DashboardScreenState extends State<DashboardScreen>
         _statsPlayTrigger++;
       }
     });
+
+    if (index == 1) {
+      unawaited(_loadStats(_statsPeriod));
+    }
 
     if (index == 2) {
       _markNotificationsRead();
@@ -1865,96 +1876,784 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  // ==================== TAB 1: STATISTIK ====================
-  Widget _buildStatsTab() {
-    const List<String> days = ['Rab', 'Kam', 'Jum', 'Sab', 'Min', 'Sen', 'Sel'];
-    const List<int> percents = [52, 63, 80, 100, 88, 60, 83];
-    const List<String> values = [
-      '780 rb',
-      '945 rb',
-      '1,2 jt',
-      '1,5 jt',
-      '1,32 jt',
-      '900 rb',
-      '1,25 jt',
-    ];
+  // ==================== TAB 1: STATISTIK DINAMIS ====================
+  Future<void> _loadStats(String period) async {
+    final token = await SessionManager.getToken();
+    if (!mounted) return;
+    if (token == null || token.isEmpty) return;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildTabHeader(
-          title: WahanaStrings.tabStats,
-          subtitle: 'Data contoh 7 hari terakhir',
-        ),
-        NeuBox(
-          style: NeuStyle.raised,
-          radius: 18.0,
-          padding: const EdgeInsets.all(18.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8.0),
-                child: Text(
-                  'Omzet harian',
+    setState(() {
+      _statsPeriod = period;
+      _loadingStats = true;
+      _statsError = null;
+    });
+
+    try {
+      final res = await ApiClient.fetchStats(token: token, period: period);
+      if (!mounted) return;
+      setState(() {
+        _statsData = res;
+        _loadingStats = false;
+        _statsError = null;
+        _statsPlayTrigger++;
+      });
+    } on ApiFailure catch (err) {
+      if (!mounted) return;
+      if (err.unauthorized) {
+        await SessionManager.clearSession();
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (_) => false,
+        );
+        return;
+      }
+      setState(() {
+        _loadingStats = false;
+        _statsError = err.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingStats = false;
+        _statsError = 'Gagal memuat statistik: $e';
+      });
+    }
+  }
+
+  void _showStatsScopeInfoSheet() {
+    HapticFeedback.selectionClick();
+    final level = _statsData?.salesLevel ?? _profile.salesLevel;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20.0, 12.0, 20.0, 24.0),
+            decoration: const BoxDecoration(
+              color: WahanaColors.bg,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42.0,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD2E1),
+                      borderRadius: BorderRadius.circular(4.0),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14.0),
+                const Text(
+                  'Cakupan Statistik per Jabatan',
                   style: TextStyle(
-                    fontSize: 17.0,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
                     color: WahanaColors.ink,
                   ),
                 ),
-              ),
-              for (int i = 0; i < days.length; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 7.0),
-                  child: Row(
+                const SizedBox(height: 10.0),
+                for (final row in const [
+                  ('SALES', 'Statistik omzet, kunjungan & produk pribadi.'),
+                  ('SPV', 'Statistik gabungan tim sales binaan (1 TAP).'),
+                  ('BM', 'Statistik gabungan seluruh sales dalam 1 TAP.'),
+                  ('GM', 'Statistik gabungan seluruh sales dalam 1 Cluster.'),
+                ])
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 7.0),
+                    padding: const EdgeInsets.all(10.0),
+                    decoration: BoxDecoration(
+                      color: level == row.$1
+                          ? WahanaColors.logoGreenSoft
+                          : WahanaColors.white,
+                      borderRadius: BorderRadius.circular(12.0),
+                      border: Border.all(
+                        color: level == row.$1
+                            ? WahanaColors.logoGreen.withValues(alpha: 0.6)
+                            : const Color(0xFFE2E6F0),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8.0,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: level == row.$1
+                                ? WahanaColors.logoGreenDark
+                                : WahanaColors.skeleton,
+                            borderRadius: BorderRadius.circular(7.0),
+                          ),
+                          child: Text(
+                            row.$1,
+                            style: TextStyle(
+                              fontSize: 10.2,
+                              fontWeight: FontWeight.w700,
+                              color: level == row.$1
+                                  ? WahanaColors.white
+                                  : WahanaColors.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 9.0),
+                        Expanded(
+                          child: Text(
+                            row.$2,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: WahanaColors.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _compactRupiah(int amount) {
+    if (amount >= 1000000000) {
+      return '${(amount / 1000000000).toStringAsFixed(1)} M';
+    }
+    if (amount >= 1000000) {
+      final double jt = amount / 1000000.0;
+      return '${jt.toStringAsFixed(jt >= 10 ? 1 : 2).replaceAll('.', ',')} jt';
+    }
+    if (amount >= 1000) {
+      return '${(amount / 1000).round()} rb';
+    }
+    return '$amount';
+  }
+
+  Widget _buildStatsTab() {
+    final stats = _statsData;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header + Info Scope (i)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4.0, 8.0, 4.0, 10.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 34.0,
-                        child: Text(
-                          days[i],
-                          style: const TextStyle(
-                            fontSize: 12.0,
-                            color: WahanaColors.textSecondary,
-                          ),
+                      const Text(
+                        WahanaStrings.tabStats,
+                        style: TextStyle(
+                          fontSize: 20.0,
+                          fontWeight: FontWeight.w800,
+                          color: WahanaColors.ink,
                         ),
                       ),
-                      const SizedBox(width: 8.0),
-                      Expanded(
-                        child: AnimatedBarView(
-                          targetPercent: percents[i],
-                          playTrigger: _statsPlayTrigger,
-                          duration: const Duration(milliseconds: 1000),
-                          startDelay: Duration(milliseconds: i * 45),
-                          height: 9.0,
-                        ),
-                      ),
-                      const SizedBox(width: 8.0),
-                      SizedBox(
-                        width: 54.0,
-                        child: Text(
-                          values[i],
-                          textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            fontSize: 12.0,
-                            fontWeight: FontWeight.w500,
-                            color: WahanaColors.ink,
-                          ),
+                      const SizedBox(height: 1.5),
+                      Text(
+                        stats != null
+                            ? '${stats.scopeLabel} • ${stats.periodLabel}'
+                            : 'Memuat statistik...',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: WahanaColors.textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
-            ],
+                NeuBox(
+                  style: NeuStyle.raised,
+                  radius: 13.0,
+                  width: 38.0,
+                  height: 38.0,
+                  interactive: true,
+                  alignment: Alignment.center,
+                  onTap: _showStatsScopeInfoSheet,
+                  child: const Icon(
+                    Icons.info_outline_rounded,
+                    size: 18.5,
+                    color: WahanaColors.logoGreenDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Filter Periode: 7 Hari | Bulan Ini | Bulan Lalu
+          NeuBox(
+            style: NeuStyle.inset,
+            radius: 15.0,
+            padding: const EdgeInsets.all(4.0),
+            child: Row(
+              children: [
+                for (final item in const [
+                  ('7D', '7 Hari'),
+                  ('THIS_MONTH', 'Bulan Ini'),
+                  ('LAST_MONTH', 'Bulan Lalu'),
+                ])
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        if (_statsPeriod == item.$1 && !_loadingStats) return;
+                        HapticFeedback.selectionClick();
+                        _loadStats(item.$1);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.symmetric(vertical: 8.5),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(11.0),
+                          gradient: _statsPeriod == item.$1
+                              ? const LinearGradient(
+                                  colors: [
+                                    WahanaColors.pillStart,
+                                    WahanaColors.pillEnd,
+                                  ],
+                                )
+                              : null,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          item.$2,
+                          style: TextStyle(
+                            fontSize: 11.8,
+                            fontWeight: FontWeight.w700,
+                            color: _statsPeriod == item.$1
+                                ? WahanaColors.white
+                                : WahanaColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12.0),
+
+          if (_loadingStats && stats == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48.0),
+              child: Center(
+                child: CircularProgressIndicator(color: WahanaColors.maroon),
+              ),
+            )
+          else if (_statsError != null && stats == null)
+            NeuBox(
+              style: NeuStyle.raised,
+              radius: 16.0,
+              padding: const EdgeInsets.all(20.0),
+              child: Column(
+                children: [
+                  Text(
+                    _statsError!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12.2,
+                      color: WahanaColors.maroon,
+                    ),
+                  ),
+                  const SizedBox(height: 10.0),
+                  ElevatedButton(
+                    onPressed: () => _loadStats(_statsPeriod),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: WahanaColors.maroon,
+                      foregroundColor: WahanaColors.white,
+                    ),
+                    child: const Text('Coba Lagi'),
+                  ),
+                ],
+              ),
+            )
+          else if (stats != null) ...[
+            if (_loadingStats)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8.0),
+                child: LinearProgressIndicator(
+                  minHeight: 2.5,
+                  color: WahanaColors.logoGreenDark,
+                  backgroundColor: Colors.transparent,
+                ),
+              ),
+
+            // 1. Grid 2x2 Kartu KPI Ringkas
+            Row(
+              children: [
+                Expanded(
+                  child: _buildStatKpiCard(
+                    label: 'Total Omzet',
+                    value: formatDashboardRupiah(stats.totalOmzet),
+                    sub: '${stats.fisikSoCount + stats.depositCount} transaksi',
+                    accent: WahanaColors.maroon,
+                  ),
+                ),
+                const SizedBox(width: 9.0),
+                Expanded(
+                  child: _buildStatKpiCard(
+                    label: 'SO Fisik',
+                    value: '${stats.fisikQty} pcs',
+                    sub: formatDashboardRupiah(stats.fisikAmount),
+                    accent: WahanaColors.logoGreenDark,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9.0),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildStatKpiCard(
+                    label: 'Deposit',
+                    value: formatDashboardRupiah(stats.depositTotal),
+                    sub: '${stats.depositCount} trx (LA & Finpay)',
+                    accent: const Color(0xFF0369A1),
+                  ),
+                ),
+                const SizedBox(width: 9.0),
+                Expanded(
+                  child: _buildStatKpiCard(
+                    label: 'Kunjungan',
+                    value: '${stats.visitCount} Visit',
+                    sub: '${stats.ecCount} Kunjungan Efektif',
+                    accent: const Color(0xFF7E22CE),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12.0),
+
+            // 2. Grafik Batang Omzet Dinamis
+            NeuBox(
+              style: NeuStyle.raised,
+              radius: 18.0,
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    stats.chartTitle,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: WahanaColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8.0),
+                  if (stats.bars.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16.0),
+                      child: Center(
+                        child: Text(
+                          'Belum ada data omzet',
+                          style: TextStyle(
+                            fontSize: 12.0,
+                            color: WahanaColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    for (int i = 0; i < stats.bars.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6.0),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 42.0,
+                              child: Text(
+                                stats.bars[i].label,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: stats.bars[i].isPeak
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                  color: stats.bars[i].isPeak
+                                      ? WahanaColors.logoGreenDark
+                                      : WahanaColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6.0),
+                            Expanded(
+                              child: AnimatedBarView(
+                                targetPercent: stats.bars[i].percent,
+                                playTrigger: _statsPlayTrigger,
+                                duration: const Duration(milliseconds: 850),
+                                startDelay: Duration(milliseconds: i * 40),
+                                height: 9.0,
+                              ),
+                            ),
+                            const SizedBox(width: 8.0),
+                            SizedBox(
+                              width: 58.0,
+                              child: Text(
+                                _compactRupiah(stats.bars[i].amount),
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: stats.bars[i].isPeak
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: stats.bars[i].isPeak
+                                      ? WahanaColors.logoGreenDark
+                                      : WahanaColors.ink,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12.0),
+
+            // 3. Komposisi Penjualan (Fisik vs LA vs Finpay)
+            NeuBox(
+              style: NeuStyle.raised,
+              radius: 18.0,
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Komposisi Penjualan',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: WahanaColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 10.0),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8.0),
+                    child: SizedBox(
+                      height: 11.0,
+                      child: stats.totalOmzet <= 0
+                          ? Container(color: WahanaColors.skeleton)
+                          : Row(
+                              children: [
+                                if (stats.fisikPct > 0)
+                                  Expanded(
+                                    flex: stats.fisikPct,
+                                    child: Container(
+                                      color: WahanaColors.logoGreenDark,
+                                    ),
+                                  ),
+                                if (stats.laPct > 0)
+                                  Expanded(
+                                    flex: stats.laPct,
+                                    child: Container(
+                                      color: const Color(0xFF0284C7),
+                                    ),
+                                  ),
+                                if (stats.finpayPct > 0)
+                                  Expanded(
+                                    flex: stats.finpayPct,
+                                    child: Container(
+                                      color: const Color(0xFF7E22CE),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10.0),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildCompLegend(
+                          color: WahanaColors.logoGreenDark,
+                          label: 'Fisik ${stats.fisikPct}%',
+                          amount: _compactRupiah(stats.fisikAmount),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildCompLegend(
+                          color: const Color(0xFF0284C7),
+                          label: 'LA ${stats.laPct}%',
+                          amount: _compactRupiah(stats.depositLaAmount),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildCompLegend(
+                          color: const Color(0xFF7E22CE),
+                          label: 'Finpay ${stats.finpayPct}%',
+                          amount: _compactRupiah(stats.depositFinpayAmount),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12.0),
+
+            // 4. Top 5 Produk Terlaris
+            NeuBox(
+              style: NeuStyle.raised,
+              radius: 18.0,
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Top 5 Produk Terlaris',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: WahanaColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8.0),
+                  if (stats.topProducts.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10.0),
+                      child: Text(
+                        'Belum ada penjualan produk',
+                        style: TextStyle(
+                          fontSize: 12.0,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ),
+                    )
+                  else
+                    for (int i = 0; i < stats.topProducts.length; i++)
+                      _buildRankRow(
+                        rank: i + 1,
+                        title: stats.topProducts[i].name,
+                        sub: '${stats.topProducts[i].qty} ${stats.topProducts[i].uom}',
+                        trailing: _compactRupiah(stats.topProducts[i].amount),
+                      ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12.0),
+
+            // 5. Top 5 Outlet Terbesar
+            NeuBox(
+              style: NeuStyle.raised,
+              radius: 18.0,
+              padding: const EdgeInsets.all(16.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Top 5 Outlet Terbesar',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: WahanaColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8.0),
+                  if (stats.topOutlets.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 10.0),
+                      child: Text(
+                        'Belum ada transaksi outlet',
+                        style: TextStyle(
+                          fontSize: 12.0,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ),
+                    )
+                  else
+                    for (int i = 0; i < stats.topOutlets.length; i++)
+                      _buildRankRow(
+                        rank: i + 1,
+                        title: stats.topOutlets[i].name,
+                        sub: '${stats.topOutlets[i].trxCount} transaksi',
+                        trailing: _compactRupiah(stats.topOutlets[i].amount),
+                      ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatKpiCard({
+    required String label,
+    required String value,
+    required String sub,
+    required Color accent,
+  }) {
+    return NeuBox(
+      style: NeuStyle.raised,
+      radius: 16.0,
+      padding: const EdgeInsets.all(13.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11.0,
+              fontWeight: FontWeight.w600,
+              color: WahanaColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4.0),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 16.0,
+                fontWeight: FontWeight.w800,
+                color: accent,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(height: 2.0),
+          Text(
+            sub,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 10.5,
+              color: WahanaColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompLegend({
+    required Color color,
+    required String label,
+    required String amount,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 8.0,
+              height: 8.0,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 5.0),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.8,
+                  fontWeight: FontWeight.w700,
+                  color: WahanaColors.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 1.5),
+        Padding(
+          padding: const EdgeInsets.only(left: 13.0),
+          child: Text(
+            'Rp $amount',
+            style: const TextStyle(
+              fontSize: 10.5,
+              color: WahanaColors.textSecondary,
+            ),
           ),
         ),
-        _buildInfoRowCard(
-          title: 'Produk terlaris',
-          subtitle: 'Minggu ini',
-          trailing: 'Voucher internet',
-          trailingColor: WahanaColors.ink,
-        ),
       ],
+    );
+  }
+
+  Widget _buildRankRow({
+    required int rank,
+    required String title,
+    required String sub,
+    required String trailing,
+  }) {
+    final bool isTop = rank == 1;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      child: Row(
+        children: [
+          Container(
+            width: 24.0,
+            height: 24.0,
+            decoration: BoxDecoration(
+              color: isTop ? WahanaColors.logoGreenSoft : WahanaColors.skeleton,
+              borderRadius: BorderRadius.circular(8.0),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '#$rank',
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: isTop ? WahanaColors.logoGreenDark : WahanaColors.ink,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10.0),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: WahanaColors.ink,
+                  ),
+                ),
+                Text(
+                  sub,
+                  style: const TextStyle(
+                    fontSize: 10.8,
+                    color: WahanaColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8.0),
+          Text(
+            'Rp $trailing',
+            style: TextStyle(
+              fontSize: 12.2,
+              fontWeight: FontWeight.w800,
+              color: isTop ? WahanaColors.logoGreenDark : WahanaColors.ink,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2778,55 +3477,6 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  Widget _buildInfoRowCard({
-    required String title,
-    required String subtitle,
-    required String trailing,
-    required Color trailingColor,
-  }) {
-    return NeuBox(
-      style: NeuStyle.raised,
-      radius: 18.0,
-      padding: const EdgeInsets.all(14.0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 14.0,
-                      color: WahanaColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2.0),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 12.0,
-                      color: WahanaColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Text(
-            trailing,
-            style: TextStyle(
-              fontSize: 14.0,
-              fontWeight: FontWeight.w500,
-              color: trailingColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _ChangePwdOutcome {

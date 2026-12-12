@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
+import '../models/mobile_stats_models.dart';
 import '../models/order_flow_models.dart';
 import '../models/receivable_models.dart';
 import '../models/stock_balance_models.dart';
@@ -998,6 +999,20 @@ class ApiClient {
     final data =
         (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
     return SalesHistoryResponse.fromJson(data);
+  }
+
+  static Future<MobileStatsResponse> fetchStats({
+    required String token,
+    String period = '7D',
+  }) async {
+    final String qs = Uri(queryParameters: {'period': period}).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stats?$qs',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MobileStatsResponse.fromJson(data);
   }
 
   static Future<ReceivableListResponse> fetchReceivables({
