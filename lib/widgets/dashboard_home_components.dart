@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../models/dashboard_summary.dart';
@@ -385,8 +386,8 @@ class _HeaderWavePainter extends CustomPainter {
   bool shouldRepaint(covariant _HeaderWavePainter oldDelegate) => false;
 }
 
-/// 4.2 Kartu Penjualan Hari Ini (gradien marun gelap 135°, count-up, grafik 7 hari).
-class DashboardHeroSalesCard extends StatelessWidget {
+/// 4.2 Kartu Penjualan Hari Ini dengan 3D Flip Card (Sisi Depan: Omzet + Grafik 7 Hari, Sisi Belakang: Rincian Fisik/LA/Finpay).
+class DashboardHeroSalesCard extends StatefulWidget {
   final String salesName;
   final String salesCode;
   final String clusterLabel;
@@ -397,6 +398,13 @@ class DashboardHeroSalesCard extends StatelessWidget {
   final List<String> chartLabels;
   final int playTrigger;
   final bool hostActive;
+  final int todayFisikAmount;
+  final int todayFisikCount;
+  final int todayDepositLaAmount;
+  final int todayDepositLaCount;
+  final int todayDepositFinpayAmount;
+  final int todayDepositFinpayCount;
+  final int yesterdayTotalAmount;
 
   const DashboardHeroSalesCard({
     super.key,
@@ -410,183 +418,474 @@ class DashboardHeroSalesCard extends StatelessWidget {
     required this.chartLabels,
     required this.playTrigger,
     required this.hostActive,
+    this.todayFisikAmount = 0,
+    this.todayFisikCount = 0,
+    this.todayDepositLaAmount = 0,
+    this.todayDepositLaCount = 0,
+    this.todayDepositFinpayAmount = 0,
+    this.todayDepositFinpayCount = 0,
+    this.yesterdayTotalAmount = 0,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final String formattedActual = formatDashboardRupiah(actualAmount);
-    return Semantics(
-      label: 'Penjualan hari ini $formattedActual, $qtySold pcs terjual',
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16.0),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [WahanaColors.heroStart, WahanaColors.primaryDark],
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x33650D2B),
-              blurRadius: 14.0,
-              offset: Offset(0.0, 6.0),
-            ),
-          ],
+  State<DashboardHeroSalesCard> createState() => _DashboardHeroSalesCardState();
+}
+
+class _DashboardHeroSalesCardState extends State<DashboardHeroSalesCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _flipCtrl;
+  late final Animation<double> _flipAnim;
+  bool _isFlipped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _flipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 560),
+    );
+    _flipAnim = CurvedAnimation(
+      parent: _flipCtrl,
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _flipCtrl.dispose();
+    super.dispose();
+  }
+
+  void _toggleFlip() {
+    HapticFeedback.selectionClick();
+    setState(() => _isFlipped = !_isFlipped);
+    if (_isFlipped) {
+      _flipCtrl.forward();
+    } else {
+      _flipCtrl.reverse();
+    }
+  }
+
+  BoxDecoration _heroDecoration() {
+    return BoxDecoration(
+      borderRadius: BorderRadius.circular(16.0),
+      gradient: const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [WahanaColors.heroStart, WahanaColors.primaryDark],
+      ),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x33650D2B),
+          blurRadius: 14.0,
+          offset: Offset(0.0, 6.0),
         ),
-        padding: const EdgeInsets.fromLTRB(16.0, 13.0, 16.0, 12.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Baris 1: Nama Sales • Kode | Chip Cluster
-            LayoutBuilder(
-              builder: (context, constraints) {
-                return Row(
-                  children: [
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: salesName,
+      ],
+    );
+  }
+
+  Widget _buildFrontFace() {
+    final String formattedActual = formatDashboardRupiah(widget.actualAmount);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 204.0),
+      decoration: _heroDecoration(),
+      padding: const EdgeInsets.fromLTRB(16.0, 13.0, 16.0, 12.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Baris 1: Nama Sales • Kode | Chip Cluster
+          LayoutBuilder(
+            builder: (context, constraints) {
+              return Row(
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: widget.salesName,
+                            style: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              color: WahanaColors.onHero,
+                            ),
+                          ),
+                          const TextSpan(
+                            text: '  •  ',
+                            style: TextStyle(
+                              fontSize: 14.0,
+                              color: WahanaColors.onHero70,
+                            ),
+                          ),
+                          TextSpan(
+                            text: widget.salesCode,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w400,
+                              color: WahanaColors.onHero70,
+                            ),
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8.0),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.40,
+                      minHeight: 28.0,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11.0,
+                        vertical: 5.0,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14.0),
+                        border: Border.all(
+                          color: WahanaColors.logoGreenBright
+                              .withValues(alpha: 0.55),
+                          width: 1.0,
+                        ),
+                        color: WahanaColors.logoGreen.withValues(alpha: 0.22),
+                      ),
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6.0,
+                            height: 6.0,
+                            margin: const EdgeInsets.only(right: 5.0),
+                            decoration: const BoxDecoration(
+                              color: WahanaColors.logoGreenBright,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              widget.clusterLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
                                 color: WahanaColors.onHero,
                               ),
                             ),
-                            const TextSpan(
-                              text: '  •  ',
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                color: WahanaColors.onHero70,
-                              ),
-                            ),
-                            TextSpan(
-                              text: salesCode,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w400,
-                                color: WahanaColors.onHero70,
-                              ),
-                            ),
-                          ],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8.0),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth * 0.40,
-                        minHeight: 28.0,
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11.0,
-                          vertical: 5.0,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14.0),
-                          border: Border.all(
-                            color: WahanaColors.logoGreenBright.withValues(alpha: 0.55),
-                            width: 1.0,
                           ),
-                          color: WahanaColors.logoGreen.withValues(alpha: 0.22),
-                        ),
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 6.0,
-                              height: 6.0,
-                              margin: const EdgeInsets.only(right: 5.0),
-                              decoration: const BoxDecoration(
-                                color: WahanaColors.logoGreenBright,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            Flexible(
-                              child: Text(
-                                clusterLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: WahanaColors.onHero,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 9.0),
-            Container(height: 1.0, color: WahanaColors.onHero25),
-            const SizedBox(height: 9.0),
-            // Baris 2: Penjualan hari ini | XX pcs terjual
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    WahanaStrings.salesToday,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.0,
-                      fontWeight: FontWeight.w400,
-                      color: WahanaColors.onHero70,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8.0),
-                Text(
-                  '$qtySold pcs terjual',
-                  style: const TextStyle(
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 9.0),
+          Container(height: 1.0, color: WahanaColors.onHero25),
+          const SizedBox(height: 9.0),
+          // Baris 2: Penjualan hari ini | XX pcs terjual • Rincian ↻
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  WahanaStrings.salesToday,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
                     fontSize: 13.0,
                     fontWeight: FontWeight.w400,
                     color: WahanaColors.onHero70,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6.0),
+              Text(
+                '${widget.qtySold} pcs',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: WahanaColors.onHero70,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 7.0),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7.0, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10.0),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Rincian',
+                      style: TextStyle(
+                        fontSize: 10.2,
+                        fontWeight: FontWeight.w600,
+                        color: WahanaColors.onHero,
+                      ),
+                    ),
+                    SizedBox(width: 3.0),
+                    Icon(
+                      Icons.flip_rounded,
+                      size: 11.5,
+                      color: WahanaColors.logoGreenBright,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 3.0),
+          // Total Penjualan 30 sp tebal putih
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              formatDashboardRupiah(widget.displayedAmount),
+              style: const TextStyle(
+                fontSize: 30.0,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: WahanaColors.onHero,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6.0),
+          // Grafik 7 hari + label hari
+          Semantics(
+            label: 'Grafik penjualan 7 hari, hari ini $formattedActual',
+            child: SalesChartView(
+              values: widget.chartValues,
+              dayLabels: widget.chartLabels,
+              playTrigger: widget.playTrigger,
+              hostActive: widget.hostActive,
+              chartHeight: 54.0,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBackFace() {
+    final int todayCombined = widget.todayFisikAmount +
+        widget.todayDepositLaAmount +
+        widget.todayDepositFinpayAmount;
+    final int yest = widget.yesterdayTotalAmount;
+
+    String deltaText;
+    Color deltaColor;
+    if (yest > 0) {
+      final double pct = ((todayCombined - yest) / yest) * 100.0;
+      final String sign = pct >= 0 ? '▲ +' : '▼ ';
+      deltaText = '$sign${pct.toStringAsFixed(1)}%';
+      deltaColor =
+          pct >= 0 ? WahanaColors.logoGreenBright : const Color(0xFFFDA4AF);
+    } else if (todayCombined > 0) {
+      deltaText = '▲ Aktif hari ini';
+      deltaColor = WahanaColors.logoGreenBright;
+    } else {
+      deltaText = 'Belum ada transaksi';
+      deltaColor = WahanaColors.onHero70;
+    }
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 204.0),
+      decoration: _heroDecoration(),
+      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 12.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9.0, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: WahanaColors.logoGreen.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(10.0),
+                  border: Border.all(
+                    color: WahanaColors.logoGreenBright.withValues(alpha: 0.5),
+                  ),
+                ),
+                child: const Text(
+                  'Rincian Penjualan Hari Ini',
+                  style: TextStyle(
+                    fontSize: 11.0,
+                    fontWeight: FontWeight.w700,
+                    color: WahanaColors.logoGreenBright,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8.0, vertical: 3.0),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10.0),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Grafik',
+                      style: TextStyle(
+                        fontSize: 10.2,
+                        fontWeight: FontWeight.w600,
+                        color: WahanaColors.onHero,
+                      ),
+                    ),
+                    SizedBox(width: 3.0),
+                    Icon(
+                      Icons.flip_rounded,
+                      size: 11.5,
+                      color: WahanaColors.logoGreenBright,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9.0),
+          _buildBreakdownRow(
+            title: 'Penjualan Fisik',
+            sub: '${widget.todayFisikCount} SO • ${widget.qtySold} pcs',
+            amount: widget.todayFisikAmount,
+            valColor: WahanaColors.logoGreenBright,
+          ),
+          const SizedBox(height: 6.0),
+          _buildBreakdownRow(
+            title: 'Deposit LA',
+            sub: '${widget.todayDepositLaCount} transaksi',
+            amount: widget.todayDepositLaAmount,
+            valColor: const Color(0xFF7DD3FC),
+          ),
+          const SizedBox(height: 6.0),
+          _buildBreakdownRow(
+            title: 'Deposit Finpay',
+            sub: '${widget.todayDepositFinpayCount} transaksi',
+            amount: widget.todayDepositFinpayAmount,
+            valColor: const Color(0xFFD8B4FE),
+          ),
+          const SizedBox(height: 8.0),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Dibanding kemarin',
+                style: TextStyle(
+                  fontSize: 11.0,
+                  color: WahanaColors.onHero70,
+                ),
+              ),
+              Text(
+                deltaText,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: deltaColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBreakdownRow({
+    required String title,
+    required String sub,
+    required int amount,
+    required Color valColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11.0, vertical: 6.5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(11.0),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: WahanaColors.onHero,
+                  ),
+                ),
+                Text(
+                  sub,
+                  style: const TextStyle(
+                    fontSize: 10.0,
+                    color: WahanaColors.onHero70,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 3.0),
-            // Total Penjualan 30 sp tebal putih
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                formatDashboardRupiah(displayedAmount),
-                style: const TextStyle(
-                  fontSize: 30.0,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.4,
-                  color: WahanaColors.onHero,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
+          ),
+          Text(
+            formatDashboardRupiah(amount),
+            style: TextStyle(
+              fontSize: 12.8,
+              fontWeight: FontWeight.w800,
+              color: valColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
-            const SizedBox(height: 6.0),
-            // Grafik 7 hari + label hari
-            Semantics(
-              label: 'Grafik penjualan 7 hari, hari ini $formattedActual',
-              child: SalesChartView(
-                values: chartValues,
-                dayLabels: chartLabels,
-                playTrigger: playTrigger,
-                hostActive: hostActive,
-                chartHeight: 54.0,
-              ),
-            ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String formattedActual = formatDashboardRupiah(widget.actualAmount);
+    return Semantics(
+      label:
+          'Penjualan hari ini $formattedActual, ${widget.qtySold} pcs terjual. Ketuk untuk lihat rincian.',
+      button: true,
+      child: GestureDetector(
+        onTap: _toggleFlip,
+        child: AnimatedBuilder(
+          animation: _flipAnim,
+          builder: (context, _) {
+            final double angle = _flipAnim.value * math.pi;
+            final bool showBack = angle > (math.pi / 2.0);
+            final Matrix4 transform = Matrix4.identity()
+              ..setEntry(3, 2, 0.0012)
+              ..rotateY(angle);
+
+            return Transform(
+              alignment: Alignment.center,
+              transform: transform,
+              child: showBack
+                  ? Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.rotationY(math.pi),
+                      child: _buildBackFace(),
+                    )
+                  : _buildFrontFace(),
+            );
+          },
         ),
       ),
     );

@@ -950,6 +950,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                   chartLabels: summary.chartDayLabels,
                   playTrigger: _homePlayTrigger,
                   hostActive: homeHostActive,
+                  todayFisikAmount: summary.todayFisikAmount,
+                  todayFisikCount: summary.todayFisikCount,
+                  todayDepositLaAmount: summary.todayDepositLaAmount,
+                  todayDepositLaCount: summary.todayDepositLaCount,
+                  todayDepositFinpayAmount: summary.todayDepositFinpayAmount,
+                  todayDepositFinpayCount: summary.todayDepositFinpayCount,
+                  yesterdayTotalAmount: summary.yesterdayTotalAmount,
                 );
               },
             ),

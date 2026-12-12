@@ -164,6 +164,13 @@ class DashboardSummary {
   final int visitPercent;
   final String visitDayLabel;
   final bool visitIsTeam;
+  final int todayFisikAmount;
+  final int todayFisikCount;
+  final int todayDepositLaAmount;
+  final int todayDepositLaCount;
+  final int todayDepositFinpayAmount;
+  final int todayDepositFinpayCount;
+  final int yesterdayTotalAmount;
   final List<ActiveProgramBannerItem> activePrograms;
   final List<LowStockItem> lowStock;
   final List<RecentTransactionItem> recentTransactions;
@@ -185,6 +192,13 @@ class DashboardSummary {
     this.visitPercent = 0,
     this.visitDayLabel = '',
     this.visitIsTeam = false,
+    this.todayFisikAmount = 0,
+    this.todayFisikCount = 0,
+    this.todayDepositLaAmount = 0,
+    this.todayDepositLaCount = 0,
+    this.todayDepositFinpayAmount = 0,
+    this.todayDepositFinpayCount = 0,
+    this.yesterdayTotalAmount = 0,
     this.activePrograms = const [],
     this.lowStock = const [],
     this.recentTransactions = const [],
@@ -241,6 +255,13 @@ class DashboardSummary {
         'visit_percent': visitPercent,
         'visit_day_label': visitDayLabel,
         'visit_is_team': visitIsTeam,
+        'today_fisik_amount': todayFisikAmount,
+        'today_fisik_count': todayFisikCount,
+        'today_deposit_la_amount': todayDepositLaAmount,
+        'today_deposit_la_count': todayDepositLaCount,
+        'today_deposit_finpay_amount': todayDepositFinpayAmount,
+        'today_deposit_finpay_count': todayDepositFinpayCount,
+        'yesterday_total_amount': yesterdayTotalAmount,
         'active_programs': activePrograms.map((e) => e.toMap()).toList(),
         'low_stock': lowStock.map((e) => e.toMap()).toList(),
         'recent_transactions': recentTransactions.map((e) => e.toMap()).toList(),
@@ -355,6 +376,13 @@ class DashboardMapper {
       visitPercent: _toInt(map['visit_percent']),
       visitDayLabel: (map['visit_day_label'] ?? '').toString(),
       visitIsTeam: map['visit_is_team'] == true,
+      todayFisikAmount: _toInt(map['today_fisik_amount']),
+      todayFisikCount: _toInt(map['today_fisik_count']),
+      todayDepositLaAmount: _toInt(map['today_deposit_la_amount']),
+      todayDepositLaCount: _toInt(map['today_deposit_la_count']),
+      todayDepositFinpayAmount: _toInt(map['today_deposit_finpay_amount']),
+      todayDepositFinpayCount: _toInt(map['today_deposit_finpay_count']),
+      yesterdayTotalAmount: _toInt(map['yesterday_total_amount']),
       activePrograms: activePrograms,
       lowStock: lowStock,
       recentTransactions: recents.take(3).toList(growable: false),
