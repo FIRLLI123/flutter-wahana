@@ -100,6 +100,42 @@ class _CreateSoScreenState extends State<CreateSoScreen>
     return null;
   }
 
+  /// Semua Program Event aktif yang mencakup produk tertentu.
+  List<SoProgramEvent> _programsForProduct(int productId) {
+    final cat = _catalog;
+    if (cat == null || cat.programs.isEmpty) return const [];
+    return cat.programs
+        .where((p) => p.rulesByProductId.containsKey(productId))
+        .toList();
+  }
+
+  /// Program Event aktif yang minimal punya 1 item cocok dengan isi keranjang saat ini.
+  List<SoProgramEvent> get _matchingCartPrograms {
+    final cat = _catalog;
+    if (cat == null || cat.programs.isEmpty || _cartQty.isEmpty) {
+      return const [];
+    }
+    final activeIds = _cartQty.entries
+        .where((e) => e.value > 0)
+        .map((e) => e.key)
+        .toSet();
+    if (activeIds.isEmpty) return const [];
+    return cat.programs
+        .where((p) => activeIds.any(p.rulesByProductId.containsKey))
+        .toList();
+  }
+
+  /// Jika item promo dihapus dari keranjang sehingga program aktif tidak lagi relevan,
+  /// otomatis reset kembali ke Harga Normal.
+  void _syncSelectedProgramWithCart() {
+    if (_selectedProgramId == null) return;
+    final stillRelevant =
+        _matchingCartPrograms.any((p) => p.id == _selectedProgramId);
+    if (!stillRelevant) {
+      _selectedProgramId = null;
+    }
+  }
+
   /// Menghitung harga satuan terkunci (Master Normal vs Program Event Promo).
   ({int unitPrice, bool isPromo, int minQty, bool hasProgramRule})
       _resolveProductPricing(SoProductItem item, {int? forQty}) {
@@ -278,6 +314,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
       } else {
         _cartQty[item.id] = clamped;
       }
+      _syncSelectedProgramWithCart();
       if (clamped > prev) {
         _cartBumpSignal++;
       }
@@ -858,8 +895,9 @@ class _CreateSoScreenState extends State<CreateSoScreen>
           ),
         ),
 
-        // Pilihan Tombol Program Event (/master/programs)
-        if (cat.programs.isNotEmpty) _buildProgramSelectorSection(cat.programs),
+        // Tombol Program Event muncul otomatis saat keranjang berisi item yang terdaftar event
+        if (_matchingCartPrograms.isNotEmpty)
+          _buildContextualProgramBanner(_matchingCartPrograms),
 
         // Kotak Cari Item di Gudang Sales
         Padding(
@@ -1069,135 +1107,419 @@ class _CreateSoScreenState extends State<CreateSoScreen>
     );
   }
 
-  Widget _buildProgramSelectorSection(List<SoProgramEvent> programs) {
+  Widget _buildContextualProgramBanner(
+    List<SoProgramEvent> matchingPrograms, {
+    double horizontalPadding = 8.0,
+  }) {
     final selectedProg = _selectedProgram;
+    final bool isActive = selectedProg != null &&
+        matchingPrograms.any((p) => p.id == selectedProg.id);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8.0, 2.0, 8.0, 2.0),
-      child: NeuBox(
-        style: NeuStyle.raised,
-        radius: 18.0,
-        padding: const EdgeInsets.symmetric(horizontal: 13.0, vertical: 11.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.local_offer_rounded,
-                  size: 14.5,
-                  color: WahanaColors.maroon,
-                ),
-                const SizedBox(width: 6.0),
-                const Expanded(
-                  child: Text(
-                    'Program Event / Harga Promo',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: WahanaColors.ink,
-                    ),
-                  ),
-                ),
-                if (selectedProg != null)
-                  Text(
-                    selectedProg.code,
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: WahanaColors.maroon,
-                    ),
-                  ),
-              ],
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 4.0, horizontalPadding, 4.0),
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          _openProgramPickerSheet(matchingPrograms);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13.0, vertical: 11.0),
+          decoration: BoxDecoration(
+            color: isActive
+                ? const Color(0xFFFDF2F4)
+                : WahanaColors.logoGreenSoft,
+            borderRadius: BorderRadius.circular(16.0),
+            border: Border.all(
+              color: isActive
+                  ? WahanaColors.maroon.withValues(alpha: 0.35)
+                  : WahanaColors.logoGreen.withValues(alpha: 0.55),
+              width: 1.1,
             ),
-            const SizedBox(height: 8.0),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _buildProgramChoiceButton(
-                    programId: null,
-                    label: 'Harga Normal',
-                    selected: _selectedProgramId == null,
-                  ),
-                  for (final prog in programs) ...[
-                    const SizedBox(width: 8.0),
-                    _buildProgramChoiceButton(
-                      programId: prog.id,
-                      label: prog.name,
-                      selected: _selectedProgramId == prog.id,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x10171923),
+                blurRadius: 8.0,
+                offset: Offset(0.0, 2.0),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34.0,
+                height: 34.0,
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? WahanaColors.maroon
+                      : WahanaColors.logoGreenDark,
+                  borderRadius: BorderRadius.circular(11.0),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  isActive
+                      ? Icons.local_offer_rounded
+                      : Icons.auto_awesome_rounded,
+                  size: 17.5,
+                  color: WahanaColors.white,
+                ),
+              ),
+              const SizedBox(width: 10.0),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isActive
+                          ? 'Program Event: ${selectedProg.name}'
+                          : 'Tersedia ${matchingPrograms.length} Program Event',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.2,
+                        fontWeight: FontWeight.w700,
+                        color: isActive
+                            ? WahanaColors.maroon
+                            : WahanaColors.logoGreenDark,
+                      ),
+                    ),
+                    const SizedBox(height: 1.5),
+                    Text(
+                      isActive
+                          ? '${selectedProg.code}${selectedProg.endDate != null && selectedProg.endDate!.isNotEmpty ? ' • s/d ${selectedProg.endDate}' : ''}'
+                          : 'Ketuk untuk pakai harga event atau tetap harga normal',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.8,
+                        color: WahanaColors.textSecondary,
+                      ),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-            if (selectedProg != null &&
-                selectedProg.description.trim().isNotEmpty) ...[
-              const SizedBox(height: 6.0),
-              Text(
-                selectedProg.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 10.8,
-                  color: WahanaColors.textSecondary,
+              const SizedBox(width: 8.0),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 11.0, vertical: 6.5),
+                decoration: BoxDecoration(
+                  color: isActive
+                      ? WahanaColors.maroon
+                      : WahanaColors.logoGreenDark,
+                  borderRadius: BorderRadius.circular(11.0),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      isActive ? 'Ubah' : 'Pilih Event',
+                      style: const TextStyle(
+                        fontSize: 11.0,
+                        fontWeight: FontWeight.w700,
+                        color: WahanaColors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 2.0),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 15.0,
+                      color: WahanaColors.white,
+                    ),
+                  ],
                 ),
               ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildProgramChoiceButton({
-    required int? programId,
-    required String label,
+  Future<void> _openProgramPickerSheet(
+    List<SoProgramEvent> matchingPrograms,
+  ) async {
+    final cat = _catalog;
+    if (cat == null) return;
+
+    final cartProductsById = <int, SoProductItem>{
+      for (final p in cat.products)
+        if ((_cartQty[p.id] ?? 0) > 0) p.id: p,
+    };
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x66171923),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetCtx).size.height * 0.78,
+            ),
+            decoration: const BoxDecoration(
+              color: WahanaColors.bg,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 10.0),
+                Center(
+                  child: Container(
+                    width: 42.0,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD2E1),
+                      borderRadius: BorderRadius.circular(4.0),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18.0, 14.0, 18.0, 10.0),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Pilih Program Event',
+                              style: TextStyle(
+                                fontSize: 16.0,
+                                fontWeight: FontWeight.w700,
+                                color: WahanaColors.ink,
+                              ),
+                            ),
+                            SizedBox(height: 2.0),
+                            Text(
+                              'Harga item di keranjang akan otomatis menyesuaikan.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: WahanaColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => Navigator.of(sheetCtx).pop(),
+                        child: Container(
+                          width: 32.0,
+                          height: 32.0,
+                          decoration: BoxDecoration(
+                            color: WahanaColors.skeleton,
+                            borderRadius: BorderRadius.circular(10.0),
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.close_rounded,
+                            size: 18.0,
+                            color: WahanaColors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1.0, color: Color(0xFFE2E6F0)),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 20.0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Opsi 1: Harga Normal (Tanpa Program)
+                        _buildProgramOptionTile(
+                          title: 'Harga Normal (Tanpa Program)',
+                          subtitle:
+                              'Gunakan harga standar outlet tanpa promo event.',
+                          trailingLabel: _formatRupiah(_cartNormalTotal),
+                          selected: _selectedProgramId == null,
+                          accentColor: WahanaColors.ink,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedProgramId = null);
+                            Navigator.of(sheetCtx).pop();
+                          },
+                        ),
+                        const SizedBox(height: 10.0),
+
+                        // Opsi 2..N: Program Event yang cocok dengan item di keranjang
+                        for (final prog in matchingPrograms) ...[
+                          Builder(
+                            builder: (_) {
+                              final matchedPreviews = <String>[];
+                              for (final entry in cartProductsById.entries) {
+                                final rule = prog.rulesByProductId[entry.key];
+                                if (rule != null) {
+                                  final minInfo = rule.minQty > 1
+                                      ? ' (min ${rule.minQty})'
+                                      : '';
+                                  matchedPreviews.add(
+                                    '${entry.value.name}: ${_formatRupiah(rule.promoUnitPrice)}$minInfo',
+                                  );
+                                }
+                              }
+                              final descParts = <String>[
+                                prog.code,
+                                if (prog.endDate != null &&
+                                    prog.endDate!.isNotEmpty)
+                                  's/d ${prog.endDate}',
+                                if (prog.description.trim().isNotEmpty)
+                                  prog.description.trim(),
+                              ];
+                              return _buildProgramOptionTile(
+                                title: prog.name,
+                                subtitle: descParts.join(' • '),
+                                previewLines: matchedPreviews,
+                                selected: _selectedProgramId == prog.id,
+                                accentColor: WahanaColors.maroon,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _selectedProgramId = prog.id);
+                                  Navigator.of(sheetCtx).pop();
+                                },
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 10.0),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProgramOptionTile({
+    required String title,
+    required String subtitle,
+    String? trailingLabel,
+    List<String> previewLines = const [],
     required bool selected,
+    required Color accentColor,
+    required VoidCallback onTap,
   }) {
     return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        setState(() => _selectedProgramId = programId);
-      },
+      onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0),
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(13.5),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12.0),
-          gradient: selected
-              ? const LinearGradient(
-                  colors: [WahanaColors.pillStart, WahanaColors.pillEnd],
-                )
-              : null,
-          color: selected ? null : WahanaColors.skeleton,
+          color: selected ? WahanaColors.white : const Color(0xFFF8FAFD),
+          borderRadius: BorderRadius.circular(16.0),
+          border: Border.all(
+            color: selected ? accentColor : const Color(0xFFDDE2EE),
+            width: selected ? 1.6 : 1.0,
+          ),
           boxShadow: selected
-              ? const [
+              ? [
                   BoxShadow(
-                    color: WahanaColors.pillGlow,
-                    blurRadius: 8.0,
-                    offset: Offset(0.0, 2.0),
+                    color: accentColor.withValues(alpha: 0.12),
+                    blurRadius: 10.0,
+                    offset: const Offset(0.0, 3.0),
                   ),
                 ]
               : null,
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (programId != null) ...[
-              Icon(
-                Icons.bolt_rounded,
-                size: 13.5,
-                color: selected ? WahanaColors.white : WahanaColors.maroon,
+            Container(
+              width: 22.0,
+              height: 22.0,
+              margin: const EdgeInsets.only(top: 1.0),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? accentColor : Colors.transparent,
+                border: Border.all(
+                  color: selected ? accentColor : const Color(0xFFB5BECE),
+                  width: 1.6,
+                ),
               ),
-              const SizedBox(width: 4.0),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? WahanaColors.white : WahanaColors.ink,
+              alignment: Alignment.center,
+              child: selected
+                  ? const Icon(
+                      Icons.check_rounded,
+                      size: 14.0,
+                      color: WahanaColors.white,
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 11.0),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 13.2,
+                            fontWeight: FontWeight.w700,
+                            color: selected ? accentColor : WahanaColors.ink,
+                          ),
+                        ),
+                      ),
+                      if (trailingLabel != null)
+                        Text(
+                          trailingLabel,
+                          style: const TextStyle(
+                            fontSize: 12.0,
+                            fontWeight: FontWeight.w700,
+                            color: WahanaColors.ink,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2.5),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      fontSize: 11.2,
+                      color: WahanaColors.textSecondary,
+                    ),
+                  ),
+                  if (previewLines.isNotEmpty) ...[
+                    const SizedBox(height: 7.0),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9.0,
+                        vertical: 6.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: WahanaColors.logoGreenSoft,
+                        borderRadius: BorderRadius.circular(10.0),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final line in previewLines)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 1.0),
+                              child: Text(
+                                '• $line',
+                                style: const TextStyle(
+                                  fontSize: 10.8,
+                                  fontWeight: FontWeight.w600,
+                                  color: WahanaColors.logoGreenDark,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ],
@@ -1215,6 +1537,8 @@ class _CreateSoScreenState extends State<CreateSoScreen>
     final pricing = _resolveProductPricing(item);
     final prog = _selectedProgram;
     final rule = expired ? null : prog?.rulesByProductId[item.id];
+    final List<SoProgramEvent> itemEvents =
+        expired ? const [] : _programsForProduct(item.id);
 
     return Opacity(
       opacity: expired ? 0.72 : 1.0,
@@ -1266,6 +1590,12 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                             ? const Color(0xFF6B7280)
                             : WahanaColors.ink,
                       ),
+                      if (!expired && itemEvents.isNotEmpty)
+                        _buildSmallTag(
+                          text: 'EVENT',
+                          bg: WahanaColors.logoGreenSoft,
+                          fg: WahanaColors.logoGreenDark,
+                        ),
                       if (expired)
                         _buildSmallTag(
                           text: item.expiredDate != null &&
@@ -1346,6 +1676,22 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                             fontSize: 10.2,
                             fontWeight: FontWeight.w600,
                             color: WahanaColors.maroon,
+                          ),
+                        ),
+                      )
+                    else if (prog == null && itemEvents.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2.0),
+                        child: Text(
+                          itemEvents.length == 1
+                              ? 'Event: ${itemEvents.first.name}'
+                              : 'Ada ${itemEvents.length} Program Event',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.2,
+                            fontWeight: FontWeight.w600,
+                            color: WahanaColors.logoGreenDark,
                           ),
                         ),
                       ),
@@ -1717,6 +2063,15 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                     ],
                   ),
                 ),
+
+                // 1b. Pemilih Program Event di Checkout Review (muncul jika ada item event di keranjang)
+                if (_matchingCartPrograms.isNotEmpty) ...[
+                  const SizedBox(height: 6.0),
+                  _buildContextualProgramBanner(
+                    _matchingCartPrograms,
+                    horizontalPadding: 0.0,
+                  ),
+                ],
 
                 // 2. Daftar Item Checkout Dipisahkan Rapi per Tipe Item
                 for (final entry in grouped.entries)

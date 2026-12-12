@@ -22,9 +22,13 @@ import '../widgets/wahana_icons.dart';
 import 'customer_search_screen.dart';
 import 'login_screen.dart';
 import 'outlet_list_screen.dart';
+import 'receivables_screen.dart';
 import 'sales_history_screen.dart';
 import 'sales_stock_request_screen.dart';
 import 'spv_stock_approval_screen.dart';
+import 'stock_balance_screen.dart';
+import 'stock_mutation_screen.dart';
+import 'visit_call_plan_screen.dart';
 
 /// Port 1:1 dari DashboardActivity.java & activity_dashboard.xml:
 /// - Skeleton shimmer 1.800 ms saat pertama masuk
@@ -1305,6 +1309,106 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  Future<void> _openReceivables() async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => const ReceivablesScreen(),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved =
+              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0.0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_refreshFromServer(silent: true));
+  }
+
+  Future<void> _openStockBalance() async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => const StockBalanceScreen(),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved =
+              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0.0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_refreshFromServer(silent: true));
+  }
+
+  Future<void> _openStockMutation() async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => const StockMutationScreen(),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved =
+              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0.0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_refreshFromServer(silent: true));
+  }
+
+  Future<void> _openVisitCallPlan() async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => const VisitCallPlanScreen(),
+        transitionsBuilder: (_, anim, __, child) {
+          final curved =
+              CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.05, 0.0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_refreshFromServer(silent: true));
+  }
+
   Future<void> _openOutletList() async {
     await Navigator.of(context).push<void>(
       PageRouteBuilder<void>(
@@ -1366,6 +1470,35 @@ class _DashboardScreenState extends State<DashboardScreen>
     final String cleanKey = (targetKey ?? '').trim().toLowerCase();
     final String cleanTitle = title.trim().toLowerCase();
 
+    // Navigasi ke modul Piutang / Outstanding AR (HDR_PIUTANG)
+    if (cleanCode == 'HDR_PIUTANG' ||
+        cleanKey == 'piutang' ||
+        cleanKey == 'receivables' ||
+        cleanKey == 'ar' ||
+        cleanTitle == 'piutang') {
+      await _openReceivables();
+      return;
+    }
+
+    // Navigasi ke modul Cek Stok Gudang (DTL_STOK_SALES_3)
+    if (cleanCode == 'DTL_STOK_SALES_3' ||
+        cleanKey == 'stock_balance' ||
+        cleanKey == 'stok_gudang' ||
+        cleanKey == 'stok' ||
+        cleanTitle == 'stok') {
+      await _openStockBalance();
+      return;
+    }
+
+    // Navigasi ke modul Mutasi Stok (DTL_STOK_SALES_2)
+    if (cleanCode == 'DTL_STOK_SALES_2' ||
+        cleanKey == 'stock_mutation' ||
+        cleanKey == 'mutasi_stok' ||
+        cleanTitle == 'mutasi stok') {
+      await _openStockMutation();
+      return;
+    }
+
     // Navigasi ke modul Request Stok Sales (DTL_STOK_SALES_1)
     if (cleanCode == 'DTL_STOK_SALES_1' ||
         cleanKey == 'stock_request' ||
@@ -1381,6 +1514,15 @@ class _DashboardScreenState extends State<DashboardScreen>
         cleanKey == 'approval_stok' ||
         cleanTitle == 'approval stok') {
       await _openSpvStockApproval();
+      return;
+    }
+
+    // Navigasi ke modul Kunjungan / Call Plan PJP (HDR_KUNJUNGAN)
+    if (cleanCode == 'HDR_KUNJUNGAN' ||
+        cleanKey == 'kunjungan' ||
+        cleanKey == 'call_plan' ||
+        cleanTitle == 'kunjungan') {
+      await _openVisitCallPlan();
       return;
     }
 

@@ -7,6 +7,10 @@ import 'package:flutter/foundation.dart';
 import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
 import '../models/order_flow_models.dart';
+import '../models/receivable_models.dart';
+import '../models/stock_balance_models.dart';
+import '../models/stock_mutation_models.dart';
+import '../models/visit_models.dart';
 import 'session_manager.dart';
 
 class LoginSuccessResult {
@@ -994,6 +998,161 @@ class ApiClient {
     final data =
         (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
     return SalesHistoryResponse.fromJson(data);
+  }
+
+  static Future<ReceivableListResponse> fetchReceivables({
+    required String token,
+    String category = 'ALL',
+    bool overdueOnly = false,
+    int? tapId,
+    int? spvId,
+    int? salesId,
+    String query = '',
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final Map<String, String> qp = {
+      'category': category,
+      'overdue_only': overdueOnly ? '1' : '0',
+      'page': page.toString(),
+      'per_page': perPage.toString(),
+    };
+    if (tapId != null && tapId > 0) qp['tap_id'] = tapId.toString();
+    if (spvId != null && spvId > 0) qp['spv_id'] = spvId.toString();
+    if (salesId != null && salesId > 0) qp['sales_id'] = salesId.toString();
+    if (query.trim().isNotEmpty) qp['q'] = query.trim();
+
+    final String qs = Uri(queryParameters: qp).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/receivables?$qs',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return ReceivableListResponse.fromJson(data);
+  }
+
+  static Future<StockBalanceListResponse> fetchStockBalances({
+    required String token,
+    bool includeZero = false,
+    String type = 'ALL',
+    int? tapId,
+    String warehouseType = 'ALL',
+    int? spvId,
+    int? salesId,
+    int? warehouseId,
+    String query = '',
+    int page = 1,
+    int perPage = 25,
+  }) async {
+    final Map<String, String> qp = {
+      'include_zero': includeZero ? '1' : '0',
+      'type': type,
+      'warehouse_type': warehouseType,
+      'page': page.toString(),
+      'per_page': perPage.toString(),
+    };
+    if (tapId != null && tapId > 0) qp['tap_id'] = tapId.toString();
+    if (spvId != null && spvId > 0) qp['spv_id'] = spvId.toString();
+    if (salesId != null && salesId > 0) qp['sales_id'] = salesId.toString();
+    if (warehouseId != null && warehouseId > 0) {
+      qp['warehouse_id'] = warehouseId.toString();
+    }
+    if (query.trim().isNotEmpty) qp['q'] = query.trim();
+
+    final String qs = Uri(queryParameters: qp).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-balances?$qs',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return StockBalanceListResponse.fromJson(data);
+  }
+
+  static Future<StockMutationFiltersResponse> fetchStockMutationFilters({
+    required String token,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-mutations/filters',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return StockMutationFiltersResponse.fromJson(data);
+  }
+
+  static Future<StockMutationListResponse> fetchStockMutations({
+    required String token,
+    String range = '7D',
+    String? startDate,
+    String? endDate,
+    String mutationType = 'ALL',
+    int? tapId,
+    String warehouseType = 'ALL',
+    int? spvId,
+    int? salesId,
+    int? warehouseId,
+    String query = '',
+    int page = 1,
+    int perPage = 25,
+  }) async {
+    final Map<String, String> qp = {
+      'range': range,
+      'mutation_type': mutationType,
+      'warehouse_type': warehouseType,
+      'page': page.toString(),
+      'per_page': perPage.toString(),
+    };
+    if (startDate != null && startDate.isNotEmpty) qp['start_date'] = startDate;
+    if (endDate != null && endDate.isNotEmpty) qp['end_date'] = endDate;
+    if (tapId != null && tapId > 0) qp['tap_id'] = tapId.toString();
+    if (spvId != null && spvId > 0) qp['spv_id'] = spvId.toString();
+    if (salesId != null && salesId > 0) qp['sales_id'] = salesId.toString();
+    if (warehouseId != null && warehouseId > 0) {
+      qp['warehouse_id'] = warehouseId.toString();
+    }
+    if (query.trim().isNotEmpty) qp['q'] = query.trim();
+
+    final String qs = Uri(queryParameters: qp).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-mutations?$qs',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return StockMutationListResponse.fromJson(data);
+  }
+
+  static Future<VisitCallPlanResponse> fetchVisitCallPlan({
+    required String token,
+    int? salesId,
+    String day = 'TODAY',
+    String status = 'ALL',
+    String query = '',
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final Map<String, String> qp = {
+      'day': day,
+      'status': status,
+      'page': page.toString(),
+      'per_page': perPage.toString(),
+    };
+    if (salesId != null && salesId > 0) {
+      qp['sales_id'] = salesId.toString();
+    }
+    if (query.trim().isNotEmpty) {
+      qp['q'] = query.trim();
+    }
+    final String qs = Uri(queryParameters: qp).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/visits/call-plan?$qs',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return VisitCallPlanResponse.fromJson(data);
   }
 
   static Future<OutletListResponse> fetchOutletList({
