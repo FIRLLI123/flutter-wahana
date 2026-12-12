@@ -965,6 +965,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             child: DashboardTargetCard(
               summary: summary,
               playTrigger: _homePlayTrigger,
+              onTap: _openVisitCallPlan,
             ),
           ),
         ),
@@ -977,9 +978,12 @@ class _DashboardScreenState extends State<DashboardScreen>
             playTrigger: _homePlayTrigger,
             child: DashboardLowStockBanner(
               items: summary.lowStock,
+              activePrograms: summary.activePrograms,
               playTrigger: _homePlayTrigger,
               hostActive: homeHostActive,
-              onTap: () => _showComingSoonToast('Stok Sales'),
+              onTap: _openStockBalance,
+              onProgramTap: () =>
+                  _showActiveProgramsSheet(summary.activePrograms),
             ),
           ),
         ),
@@ -1306,6 +1310,148 @@ class _DashboardScreenState extends State<DashboardScreen>
       actionType: detail.actionType,
       targetKey: detail.targetKey,
       customMessage: detail.disabledMessage,
+    );
+  }
+
+  void _showActiveProgramsSheet(List<ActiveProgramBannerItem> programs) {
+    if (programs.isEmpty) return;
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return SafeArea(
+          top: false,
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+            ),
+            padding: const EdgeInsets.fromLTRB(18.0, 12.0, 18.0, 22.0),
+            decoration: const BoxDecoration(
+              color: WahanaColors.bg,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 42.0,
+                    height: 4.5,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD2E1),
+                      borderRadius: BorderRadius.circular(4.0),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14.0),
+                Text(
+                  'Program Event Aktif (${programs.length})',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: WahanaColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 10.0),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (final prog in programs)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 9.0),
+                            padding: const EdgeInsets.all(13.0),
+                            decoration: BoxDecoration(
+                              color: WahanaColors.white,
+                              borderRadius: BorderRadius.circular(14.0),
+                              border: Border.all(
+                                color: WahanaColors.logoGreen
+                                    .withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7.0,
+                                        vertical: 2.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: WahanaColors.logoGreenSoft,
+                                        borderRadius:
+                                            BorderRadius.circular(6.0),
+                                      ),
+                                      child: Text(
+                                        prog.code,
+                                        style: const TextStyle(
+                                          fontSize: 10.0,
+                                          fontWeight: FontWeight.w800,
+                                          color: WahanaColors.logoGreenDark,
+                                        ),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    if (prog.endDate != null &&
+                                        prog.endDate!.isNotEmpty)
+                                      Text(
+                                        's/d ${prog.endDate}',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: WahanaColors.textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6.0),
+                                Text(
+                                  prog.name,
+                                  style: const TextStyle(
+                                    fontSize: 13.8,
+                                    fontWeight: FontWeight.w700,
+                                    color: WahanaColors.ink,
+                                  ),
+                                ),
+                                if (prog.description.trim().isNotEmpty) ...[
+                                  const SizedBox(height: 3.0),
+                                  Text(
+                                    prog.description.trim(),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: WahanaColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                                if (prog.itemNamesPreview.isNotEmpty) ...[
+                                  const SizedBox(height: 6.0),
+                                  Text(
+                                    'Item (${prog.itemsCount}): ${prog.itemNamesPreview}',
+                                    style: const TextStyle(
+                                      fontSize: 11.2,
+                                      fontWeight: FontWeight.w600,
+                                      color: WahanaColors.logoGreenDark,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

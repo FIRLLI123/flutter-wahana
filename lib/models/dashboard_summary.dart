@@ -26,6 +26,48 @@ class SalesDayPoint {
   }
 }
 
+class ActiveProgramBannerItem {
+  final int id;
+  final String code;
+  final String name;
+  final String description;
+  final String? endDate;
+  final int itemsCount;
+  final String itemNamesPreview;
+
+  const ActiveProgramBannerItem({
+    required this.id,
+    this.code = '',
+    required this.name,
+    this.description = '',
+    this.endDate,
+    this.itemsCount = 0,
+    this.itemNamesPreview = '',
+  });
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'code': code,
+        'name': name,
+        'description': description,
+        'end_date': endDate,
+        'items_count': itemsCount,
+        'item_names_preview': itemNamesPreview,
+      };
+
+  factory ActiveProgramBannerItem.fromMap(Map<dynamic, dynamic> map) {
+    return ActiveProgramBannerItem(
+      id: _toInt(map['id']),
+      code: (map['code'] ?? '').toString(),
+      name: (map['name'] ?? '').toString(),
+      description: (map['description'] ?? '').toString(),
+      endDate: map['end_date']?.toString(),
+      itemsCount: _toInt(map['items_count']),
+      itemNamesPreview: (map['item_names_preview'] ?? '').toString(),
+    );
+  }
+}
+
 class LowStockItem {
   final String type;
   final int qty;
@@ -115,6 +157,14 @@ class DashboardSummary {
   final int salesTodayQty;
   final List<SalesDayPoint> sales7d;
   final int dailyTargetAmount;
+  final int visitTargetPjp;
+  final int visitVisitedCount;
+  final int visitEcCount;
+  final int visitRemainingCount;
+  final int visitPercent;
+  final String visitDayLabel;
+  final bool visitIsTeam;
+  final List<ActiveProgramBannerItem> activePrograms;
   final List<LowStockItem> lowStock;
   final List<RecentTransactionItem> recentTransactions;
   final int unreadNotifCount;
@@ -128,6 +178,14 @@ class DashboardSummary {
     this.salesTodayQty = 0,
     this.sales7d = const [],
     this.dailyTargetAmount = 1500000,
+    this.visitTargetPjp = 0,
+    this.visitVisitedCount = 0,
+    this.visitEcCount = 0,
+    this.visitRemainingCount = 0,
+    this.visitPercent = 0,
+    this.visitDayLabel = '',
+    this.visitIsTeam = false,
+    this.activePrograms = const [],
     this.lowStock = const [],
     this.recentTransactions = const [],
     this.unreadNotifCount = 0,
@@ -176,6 +234,14 @@ class DashboardSummary {
         'sales_today_qty': salesTodayQty,
         'sales_7d': sales7d.map((e) => e.toMap()).toList(),
         'daily_target_amount': dailyTargetAmount,
+        'visit_target_pjp': visitTargetPjp,
+        'visit_visited_count': visitVisitedCount,
+        'visit_ec_count': visitEcCount,
+        'visit_remaining_count': visitRemainingCount,
+        'visit_percent': visitPercent,
+        'visit_day_label': visitDayLabel,
+        'visit_is_team': visitIsTeam,
+        'active_programs': activePrograms.map((e) => e.toMap()).toList(),
         'low_stock': lowStock.map((e) => e.toMap()).toList(),
         'recent_transactions': recentTransactions.map((e) => e.toMap()).toList(),
         'unread_notif_count': unreadNotifCount,
@@ -240,6 +306,17 @@ class DashboardMapper {
         }));
     }
 
+    final List<ActiveProgramBannerItem> activePrograms =
+        <ActiveProgramBannerItem>[];
+    final dynamic rawProgs = map['active_programs'];
+    if (rawProgs is List) {
+      for (final dynamic item in rawProgs) {
+        if (item is Map) {
+          activePrograms.add(ActiveProgramBannerItem.fromMap(item));
+        }
+      }
+    }
+
     final List<LowStockItem> lowStock = <LowStockItem>[];
     final dynamic rawLow = map['low_stock'];
     if (rawLow is List) {
@@ -271,6 +348,14 @@ class DashboardMapper {
       salesTodayQty: _toInt(map['sales_today_qty']),
       sales7d: days,
       dailyTargetAmount: _toInt(map['daily_target_amount'], fallback: 1500000),
+      visitTargetPjp: _toInt(map['visit_target_pjp']),
+      visitVisitedCount: _toInt(map['visit_visited_count']),
+      visitEcCount: _toInt(map['visit_ec_count']),
+      visitRemainingCount: _toInt(map['visit_remaining_count']),
+      visitPercent: _toInt(map['visit_percent']),
+      visitDayLabel: (map['visit_day_label'] ?? '').toString(),
+      visitIsTeam: map['visit_is_team'] == true,
+      activePrograms: activePrograms,
       lowStock: lowStock,
       recentTransactions: recents.take(3).toList(growable: false),
       unreadNotifCount: _toInt(map['unread_notif_count']),

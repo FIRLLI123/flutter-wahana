@@ -597,198 +597,189 @@ class DashboardHeroSalesCard extends StatelessWidget {
 class DashboardTargetCard extends StatelessWidget {
   final DashboardSummary summary;
   final int playTrigger;
+  final VoidCallback? onTap;
 
   const DashboardTargetCard({
     super.key,
     required this.summary,
     required this.playTrigger,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final bool hasTarget = summary.dailyTargetAmount > 0;
-    final int pct = summary.targetPercent;
+    final int targetPjp = summary.visitTargetPjp;
+    final int visited = summary.visitVisitedCount;
+    final int ec = summary.visitEcCount;
+    final int remaining = summary.visitRemainingCount;
+    final bool hasTarget = targetPjp > 0;
+    final int pct = hasTarget ? summary.visitPercent.clamp(0, 100) : 0;
+    final bool reached = hasTarget && visited >= targetPjp;
+
+    final String titleText = summary.visitIsTeam
+        ? 'Kunjungan Tim Hari Ini'
+        : 'Target Kunjungan Hari Ini';
 
     final String primaryLine;
-    final String? secondaryLine;
+    final String secondaryLine;
     final String semanticText;
 
     if (!hasTarget) {
-      primaryLine = 'Target belum diatur';
-      secondaryLine = null;
-      semanticText = 'Target belum diatur';
-    } else if (summary.isTargetReached) {
-      primaryLine = WahanaStrings.targetReached;
-      secondaryLine =
-          'Lebih ${formatDashboardRupiah(summary.exceededTarget)} dari target ${formatDashboardRupiah(summary.dailyTargetAmount)}';
+      primaryLine = 'Belum ada jadwal PJP';
+      secondaryLine = summary.visitDayLabel.isNotEmpty
+          ? 'Tidak ada jadwal PJP hari ${summary.visitDayLabel}'
+          : 'Tidak ada jadwal kunjungan hari ini';
+      semanticText = 'Belum ada jadwal kunjungan PJP hari ini';
+    } else if (reached) {
+      primaryLine = 'Kunjungan Tercapai!';
+      secondaryLine = '$visited/$targetPjp Outlet • $ec Kunjungan Efektif';
       semanticText =
-          'Target $pct persen, target tercapai dari ${formatDashboardRupiah(summary.dailyTargetAmount)}';
+          'Kunjungan $pct persen, $visited dari $targetPjp outlet, $ec kunjungan efektif';
     } else {
-      primaryLine = 'Kurang ${formatDashboardRupiah(summary.remainingTarget)}';
-      secondaryLine =
-          'dari target ${formatDashboardRupiah(summary.dailyTargetAmount)}';
+      primaryLine = '$visited / $targetPjp Outlet';
+      secondaryLine = '$ec Kunjungan Efektif • Sisa $remaining Outlet';
       semanticText =
-          'Target $pct persen, kurang ${formatDashboardRupiah(summary.remainingTarget)} dari ${formatDashboardRupiah(summary.dailyTargetAmount)}';
+          'Kunjungan $pct persen, $visited dari $targetPjp outlet, sisa $remaining outlet';
     }
 
     return Semantics(
       label: semanticText,
-      child: Container(
-        decoration: BoxDecoration(
-          color: WahanaColors.card,
-          borderRadius: BorderRadius.circular(16.0),
-          boxShadow: const [
-            BoxShadow(
-              color: WahanaColors.cardShadow,
-              blurRadius: 10.0,
-              offset: Offset(0.0, 3.0),
-            ),
-          ],
-        ),
-        padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 14.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              WahanaStrings.targetToday,
-              style: TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w700,
-                color: WahanaColors.textPrimary,
+      button: onTap != null,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            color: WahanaColors.card,
+            borderRadius: BorderRadius.circular(16.0),
+            boxShadow: const [
+              BoxShadow(
+                color: WahanaColors.cardShadow,
+                blurRadius: 10.0,
+                offset: Offset(0.0, 3.0),
               ),
-            ),
-            const SizedBox(height: 10.0),
-            Row(
-              children: [
-                TargetRingView(
-                  targetPercent: hasTarget ? pct : 0,
-                  playTrigger: playTrigger,
-                  size: 58.0,
-                  strokeWidth: 6.5,
-                ),
-                Container(
-                  width: 1.0,
-                  height: 36.0,
-                  margin: const EdgeInsets.symmetric(horizontal: 16.0),
-                  color: WahanaColors.textSecondary.withValues(alpha: 0.25),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        primaryLine,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+            ],
+          ),
+          padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 14.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      titleText,
+                      style: const TextStyle(
+                        fontSize: 16.0,
+                        fontWeight: FontWeight.w700,
+                        color: WahanaColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (summary.visitDayLabel.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8.0,
+                        vertical: 3.0,
+                      ),
+                      decoration: BoxDecoration(
+                        color: WahanaColors.logoGreenSoft,
+                        borderRadius: BorderRadius.circular(8.0),
+                      ),
+                      child: Text(
+                        summary.visitDayLabel,
                         style: const TextStyle(
-                          fontSize: 17.5,
+                          fontSize: 10.0,
                           fontWeight: FontWeight.w700,
-                          color: WahanaColors.primary,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                          color: WahanaColors.logoGreenDark,
                         ),
                       ),
-                      if (secondaryLine != null) ...[
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10.0),
+              Row(
+                children: [
+                  TargetRingView(
+                    targetPercent: pct,
+                    playTrigger: playTrigger,
+                    size: 58.0,
+                    strokeWidth: 6.5,
+                  ),
+                  Container(
+                    width: 1.0,
+                    height: 36.0,
+                    margin: const EdgeInsets.symmetric(horizontal: 16.0),
+                    color: WahanaColors.textSecondary.withValues(alpha: 0.25),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          primaryLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17.0,
+                            fontWeight: FontWeight.w700,
+                            color: reached
+                                ? WahanaColors.logoGreenDark
+                                : WahanaColors.primary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                         const SizedBox(height: 2.0),
                         Text(
                           secondaryLine,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w400,
+                            fontSize: 12.8,
+                            fontWeight: FontWeight.w500,
                             color: WahanaColors.textSecondary,
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8.0),
-                const ExcludeSemantics(
-                  child: SizedBox(
-                    width: 34.0,
-                    height: 34.0,
-                    child: CustomPaint(painter: _BullseyeTargetPainter()),
+                  const SizedBox(width: 6.0),
+                  Icon(
+                    onTap != null
+                        ? Icons.chevron_right_rounded
+                        : Icons.flag_outlined,
+                    size: 22.0,
+                    color: WahanaColors.textSecondary,
                   ),
-                ),
-              ],
-            ),
-          ],
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Ikon sasaran dekoratif (lingkaran bersusun + panah) 34 dp warna accent alpha 60%.
-class _BullseyeTargetPainter extends CustomPainter {
-  const _BullseyeTargetPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Color c = WahanaColors.accent.withValues(alpha: 0.58);
-    final Offset center = Offset(size.width * 0.48, size.height * 0.54);
-    final double rOuter = size.width * 0.40;
-
-    final Paint ringPaint = Paint()
-      ..isAntiAlias = true
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
-      ..color = c;
-
-    canvas.drawCircle(center, rOuter, ringPaint);
-    canvas.drawCircle(center, rOuter * 0.64, ringPaint);
-
-    final Paint dotPaint = Paint()
-      ..isAntiAlias = true
-      ..style = PaintingStyle.fill
-      ..color = c;
-    canvas.drawCircle(center, rOuter * 0.24, dotPaint);
-
-    // Anak panah dari pojok kanan atas menuju pusat
-    final Paint arrowPaint = Paint()
-      ..isAntiAlias = true
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..color = c;
-    final Offset tail = Offset(size.width * 0.88, size.height * 0.14);
-    canvas.drawLine(tail, center, arrowPaint);
-
-    // Ekor bulu panah
-    canvas.drawLine(
-      tail,
-      Offset(tail.dx - 5.0, tail.dy + 1.0),
-      arrowPaint,
-    );
-    canvas.drawLine(
-      tail,
-      Offset(tail.dx - 1.0, tail.dy + 5.0),
-      arrowPaint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _BullseyeTargetPainter oldDelegate) => false;
-}
-
 /// 4.4 Banner Peringatan Stok Menipis & Info (gaya image.png + animasi slide otomatis 3.5 detik).
 class DashboardLowStockBanner extends StatefulWidget {
   final List<LowStockItem> items;
+  final List<ActiveProgramBannerItem> activePrograms;
   final int playTrigger;
   final bool hostActive;
   final VoidCallback onTap;
+  final VoidCallback? onProgramTap;
 
   const DashboardLowStockBanner({
     super.key,
     required this.items,
+    this.activePrograms = const [],
     required this.playTrigger,
     this.hostActive = true,
     required this.onTap,
+    this.onProgramTap,
   });
 
   @override
@@ -800,11 +791,13 @@ class _BannerSlideData {
   final String title;
   final String subtitle;
   final WahanaIconType icon;
+  final bool isProgram;
 
   const _BannerSlideData({
     required this.title,
     required this.subtitle,
     required this.icon,
+    this.isProgram = false,
   });
 }
 
@@ -821,6 +814,31 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
 
   List<_BannerSlideData> _buildSlides() {
     final List<_BannerSlideData> slides = <_BannerSlideData>[];
+
+    // 1. Slide Program Event Aktif sesuai Cluster / TAP sales (prioritas pertama agar langsung terlihat)
+    for (final ActiveProgramBannerItem prog in widget.activePrograms) {
+      final parts = <String>[
+        if (prog.code.isNotEmpty) prog.code,
+        if (prog.itemNamesPreview.isNotEmpty)
+          prog.itemNamesPreview
+        else if (prog.description.trim().isNotEmpty)
+          prog.description.trim(),
+        if (prog.endDate != null && prog.endDate!.isNotEmpty)
+          's/d ${prog.endDate}',
+      ];
+      slides.add(
+        _BannerSlideData(
+          title: 'Program: ${prog.name}',
+          subtitle: parts.isNotEmpty
+              ? parts.join(' • ')
+              : 'Aktif di wilayah Anda, pilih saat buat SO',
+          icon: WahanaIconType.voucher,
+          isProgram: true,
+        ),
+      );
+    }
+
+    // 2. Slide Peringatan Stok Menipis (hanya jika benar-benar ada stok menipis)
     if (widget.items.isNotEmpty) {
       if (widget.items.length == 1) {
         final LowStockItem first = widget.items.first;
@@ -842,33 +860,20 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
             icon: WahanaIconType.packageBox,
           ),
         );
-        for (final LowStockItem it in widget.items.take(2)) {
-          slides.add(
-            _BannerSlideData(
-              title: 'Stok ${it.type.toLowerCase()} menipis',
-              subtitle: 'Sisa ${it.qty} pcs, segera minta tambahan',
-              icon: WahanaIconType.packageBox,
-            ),
-          );
-        }
       }
-    } else {
+    }
+
+    // 3. Fallback bila tidak ada program aktif maupun stok menipis
+    if (slides.isEmpty) {
       slides.add(
         const _BannerSlideData(
-          title: 'Stok perdana menipis',
-          subtitle: 'Sisa 5 pcs, segera minta tambahan',
+          title: 'Stok gudang dalam kondisi aman',
+          subtitle: 'Ketuk untuk cek rincian stok gudang Anda',
           icon: WahanaIconType.packageBox,
         ),
       );
     }
 
-    slides.add(
-      const _BannerSlideData(
-        title: 'Info program & promo aktif',
-        subtitle: 'Gunakan tombol program saat membuat Sales Order',
-        icon: WahanaIconType.voucher,
-      ),
-    );
     return slides;
   }
 
@@ -904,7 +909,8 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
       _playTilt();
     }
     if (widget.hostActive != oldWidget.hostActive ||
-        widget.items.length != oldWidget.items.length) {
+        widget.items.length != oldWidget.items.length ||
+        widget.activePrograms.length != oldWidget.activePrograms.length) {
       _syncTimer();
     }
   }
@@ -974,7 +980,9 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
           child: WahanaIcon(
             slide.icon,
             size: 24.0,
-            color: WahanaColors.primary,
+            color: slide.isProgram
+                ? WahanaColors.logoGreenDark
+                : WahanaColors.primary,
           ),
         ),
         const SizedBox(width: 11.0),
@@ -988,10 +996,12 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
                 slide.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
-                  color: WahanaColors.primary,
+                  color: slide.isProgram
+                      ? WahanaColors.logoGreenDark
+                      : WahanaColors.primary,
                   height: 1.2,
                 ),
               ),
@@ -1022,7 +1032,9 @@ class _DashboardLowStockBannerState extends State<DashboardLowStockBanner>
 
     return SpringPressable(
       semanticLabel: '${current.title}. ${current.subtitle}',
-      onTap: widget.onTap,
+      onTap: (current.isProgram && widget.onProgramTap != null)
+          ? widget.onProgramTap!
+          : widget.onTap,
       child: Container(
         height: 54.0,
         decoration: BoxDecoration(
