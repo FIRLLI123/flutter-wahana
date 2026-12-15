@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
@@ -2911,9 +2913,11 @@ class ConsignmentReceiptSheet extends StatefulWidget {
 }
 
 class _ConsignmentReceiptSheetState extends State<ConsignmentReceiptSheet> {
+  final GlobalKey _receiptBoundaryKey = GlobalKey();
   SavedPrinterConfig _printer =
       const SavedPrinterConfig(name: '', macAddress: '');
   bool _printing = false;
+  bool _sharing = false;
 
   @override
   void initState() {
@@ -2924,6 +2928,182 @@ class _ConsignmentReceiptSheetState extends State<ConsignmentReceiptSheet> {
   Future<void> _loadPrinter() async {
     final p = await SessionManager.getSavedPrinter();
     if (mounted) setState(() => _printer = p);
+  }
+
+  String _formatShareableText(ConsignmentRecord rec) {
+    final buf = StringBuffer();
+    buf.writeln('*BUKTI TITIP KONSINYASI*');
+    buf.writeln('PT. WAHANA PUTRA YUDHA');
+    buf.writeln('No. Dok : ${rec.docNumber}');
+    buf.writeln('Tanggal : ${rec.consignmentDateLabel} ${rec.consignmentTime}');
+    buf.writeln('Expired : ${rec.expiredDateLabel}');
+    buf.writeln('Outlet  : ${rec.customerName} (${rec.customerCode})');
+    buf.writeln('Sales   : ${rec.salesName} (${rec.salesCode})');
+    buf.writeln('----------------------------');
+    for (final it in rec.items) {
+      buf.writeln('- ${it.productName} : ${it.qtyConsigned} ${it.uom}');
+    }
+    buf.writeln('----------------------------');
+    buf.writeln('Total Titip : ${rec.totalQty} pcs');
+    buf.writeln('Estimasi    : ${_fmtRp(rec.estimatedTotal)}');
+    if (rec.notes != null && rec.notes!.trim().isNotEmpty) {
+      buf.writeln('Catatan     : ${rec.notes!.trim()}');
+    }
+    buf.writeln('\n_Dikirim via Velo Force Mobile_');
+    return buf.toString();
+  }
+
+  Future<void> _showShareModeSheet() async {
+    if (_sharing || _printing) return;
+    final mode = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+          decoration: const BoxDecoration(
+            color: WahanaColors.bg,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Bagikan Bukti Titip Konsinyasi',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: WahanaColors.ink,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                tileColor: WahanaColors.white,
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: _kTealSoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(Icons.image_rounded, color: _kTealPrimary),
+                ),
+                title: const Text(
+                  'Bagikan Gambar + Teks',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                ),
+                subtitle: const Text(
+                  'Kirim gambar struk bukti titip beserta ringkasan',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                onTap: () => Navigator.of(ctx).pop('image'),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                tileColor: WahanaColors.white,
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(Icons.text_snippet_rounded,
+                      color: Color(0xFF1D4ED8)),
+                ),
+                title: const Text(
+                  'Bagikan Teks Saja',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                ),
+                subtitle: const Text(
+                  'Kirim ringkasan teks rapi ke WhatsApp / lainnya',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                onTap: () => Navigator.of(ctx).pop('text'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mode == null || !mounted) return;
+    await _handleSharePressed(imageWithText: mode == 'image');
+  }
+
+  Future<void> _handleSharePressed({required bool imageWithText}) async {
+    if (_sharing || _printing) return;
+    setState(() => _sharing = true);
+    HapticFeedback.selectionClick();
+
+    try {
+      final rec = widget.record;
+      final formattedText = _formatShareableText(rec);
+      Uint8List? pngBytes;
+
+      if (imageWithText) {
+        final boundary = _receiptBoundaryKey.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
+        if (boundary != null) {
+          final ui.Image img = await boundary.toImage(pixelRatio: 2.8);
+          final ByteData? byteData =
+              await img.toByteData(format: ui.ImageByteFormat.png);
+          if (byteData != null) {
+            pngBytes = byteData.buffer.asUint8List();
+          }
+        }
+      }
+
+      final safeDoc = rec.docNumber.replaceAll(RegExp(r'[^A-Za-z0-9]'), '_');
+      final launched = await ThermalPrinterService.shareReceipt(
+        text: formattedText,
+        subject: 'Bukti Titip ${rec.docNumber} - ${rec.customerName}',
+        fileName: 'Konsinyasi_$safeDoc.png',
+        pngBytes: pngBytes,
+      );
+
+      if (!mounted) return;
+      setState(() => _sharing = false);
+      if (!launched) {
+        await Clipboard.setData(ClipboardData(text: formattedText));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Teks Bukti Titip disalin ke clipboard.'),
+            backgroundColor: _kTealPrimary,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sharing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal membagikan bukti titip: $e'),
+          backgroundColor: const Color(0xFFDC2626),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _printThermal() async {
@@ -2999,14 +3179,16 @@ class _ConsignmentReceiptSheetState extends State<ConsignmentReceiptSheet> {
             const SizedBox(height: 12),
             Flexible(
               child: SingleChildScrollView(
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: WahanaColors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
+                child: RepaintBoundary(
+                  key: _receiptBoundaryKey,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: WahanaColors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -3077,6 +3259,7 @@ class _ConsignmentReceiptSheetState extends State<ConsignmentReceiptSheet> {
                     ],
                   ),
                 ),
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -3087,20 +3270,47 @@ class _ConsignmentReceiptSheetState extends State<ConsignmentReceiptSheet> {
                     foregroundColor: WahanaColors.ink,
                     side: const BorderSide(color: Color(0xFFCBD5E1)),
                     padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: (_printing || _sharing)
+                      ? null
+                      : () async {
+                          final updated = await PrinterSettingsSheet.show(
+                            context,
+                            salesName: rec.salesName,
+                          );
+                          if (updated != null && mounted) {
+                            setState(() => _printer = updated);
+                          }
+                        },
+                  child: const Icon(Icons.settings_bluetooth_rounded, size: 18),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _kTealDark,
+                    backgroundColor: _kTealSoft.withValues(alpha: 0.45),
+                    side: const BorderSide(color: _kTealBorder),
+                    padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 12),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
-                  onPressed: () async {
-                    final updated = await PrinterSettingsSheet.show(
-                      context,
-                      salesName: rec.salesName,
-                    );
-                    if (updated != null && mounted) {
-                      setState(() => _printer = updated);
-                    }
-                  },
-                  child: const Icon(Icons.settings_bluetooth_rounded, size: 18),
+                  onPressed: (_printing || _sharing) ? null : _showShareModeSheet,
+                  icon: _sharing
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: _kTealPrimary),
+                        )
+                      : const Icon(Icons.share_rounded, size: 17),
+                  label: const Text(
+                    'Bagikan',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -3112,7 +3322,7 @@ class _ConsignmentReceiptSheetState extends State<ConsignmentReceiptSheet> {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12)),
                     ),
-                    onPressed: _printing ? null : _printThermal,
+                    onPressed: (_printing || _sharing) ? null : _printThermal,
                     icon: _printing
                         ? const SizedBox(
                             width: 16,
