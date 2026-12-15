@@ -79,6 +79,32 @@ class StatsTopOutlet {
   }
 }
 
+class StatsTypeComposition {
+  final String key;
+  final String label;
+  final int amount;
+  final int qty;
+  final int pct;
+
+  const StatsTypeComposition({
+    required this.key,
+    required this.label,
+    this.amount = 0,
+    this.qty = 0,
+    this.pct = 0,
+  });
+
+  factory StatsTypeComposition.fromJson(Map<String, dynamic> json) {
+    return StatsTypeComposition(
+      key: (json['key'] ?? '').toString(),
+      label: (json['label'] ?? 'Lainnya').toString(),
+      amount: _toInt(json['amount']),
+      qty: _toInt(json['qty']),
+      pct: _toInt(json['pct']),
+    );
+  }
+}
+
 class MobileStatsResponse {
   final String salesLevel;
   final String scopeLabel;
@@ -90,6 +116,7 @@ class MobileStatsResponse {
   final int fisikAmount;
   final int fisikQty;
   final int fisikSoCount;
+  final int outletCount;
   final int depositTotal;
   final int depositLaAmount;
   final int depositFinpayAmount;
@@ -98,6 +125,7 @@ class MobileStatsResponse {
   final int ecCount;
   final String chartTitle;
   final List<StatsBarPoint> bars;
+  final List<StatsTypeComposition> compositionByType;
   final int fisikPct;
   final int laPct;
   final int finpayPct;
@@ -115,6 +143,7 @@ class MobileStatsResponse {
     this.fisikAmount = 0,
     this.fisikQty = 0,
     this.fisikSoCount = 0,
+    this.outletCount = 0,
     this.depositTotal = 0,
     this.depositLaAmount = 0,
     this.depositFinpayAmount = 0,
@@ -123,6 +152,7 @@ class MobileStatsResponse {
     this.ecCount = 0,
     this.chartTitle = 'Omzet Harian (7 Hari)',
     this.bars = const [],
+    this.compositionByType = const [],
     this.fisikPct = 0,
     this.laPct = 0,
     this.finpayPct = 0,
@@ -154,6 +184,7 @@ class MobileStatsResponse {
       fisikAmount: _toInt(kpi['fisik_amount']),
       fisikQty: _toInt(kpi['fisik_qty']),
       fisikSoCount: _toInt(kpi['fisik_so_count']),
+      outletCount: _toInt(kpi['outlet_count']),
       depositTotal: _toInt(kpi['deposit_total']),
       depositLaAmount: _toInt(kpi['deposit_la_amount']),
       depositFinpayAmount: _toInt(kpi['deposit_finpay_amount']),
@@ -162,6 +193,10 @@ class MobileStatsResponse {
       ecCount: _toInt(kpi['ec_count']),
       chartTitle: (json['chart_title'] ?? 'Omzet Harian').toString(),
       bars: parseList(json['bars'], StatsBarPoint.fromJson),
+      compositionByType: parseList(
+        json['composition_by_type'],
+        StatsTypeComposition.fromJson,
+      ),
       fisikPct: _toInt(comp['fisik_pct']),
       laPct: _toInt(comp['la_pct']),
       finpayPct: _toInt(comp['finpay_pct']),

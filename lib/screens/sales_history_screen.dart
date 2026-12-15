@@ -177,17 +177,6 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     }
   }
 
-  void _switchHistoryMode(String mode) {
-    if (_historyMode == mode) return;
-    HapticFeedback.selectionClick();
-    setState(() {
-      _historyMode = mode;
-    });
-    if (mode == 'DEPOSIT') {
-      _fetchDepositHistory();
-    }
-  }
-
   List<DepositHistoryItem> _filteredDeposits(DepositHistoryResponse data) {
     final q = _searchQuery.trim().toLowerCase();
     return data.deposits.where((d) {
@@ -703,75 +692,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
               ),
             ),
 
-            // Switcher Mode: SO Fisik vs Deposit (LA / FINPAY)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12.0, 2.0, 12.0, 6.0),
-              child: Container(
-                padding: const EdgeInsets.all(4.0),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE6EAF4),
-                  borderRadius: BorderRadius.circular(14.0),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => _switchHistoryMode('FISIK'),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.symmetric(vertical: 9.0),
-                          decoration: BoxDecoration(
-                            color: _historyMode == 'FISIK'
-                                ? WahanaColors.maroon
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(11.0),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'SO Fisik',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: _historyMode == 'FISIK'
-                                  ? WahanaColors.white
-                                  : WahanaColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: () => _switchHistoryMode('DEPOSIT'),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          padding: const EdgeInsets.symmetric(vertical: 9.0),
-                          decoration: BoxDecoration(
-                            color: _historyMode == 'DEPOSIT'
-                                ? const Color(0xFF0284C7)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(11.0),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            'Deposit (LA / FINPAY)',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: _historyMode == 'DEPOSIT'
-                                  ? WahanaColors.white
-                                  : WahanaColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            // 1 Field Filter Periode Tanggal
+            // 1 Field Filter Periode Tanggal (Murni Penjualan SO Fisik — tanpa Deposit)
             Padding(
               padding: const EdgeInsets.fromLTRB(12.0, 2.0, 12.0, 6.0),
               child: GestureDetector(

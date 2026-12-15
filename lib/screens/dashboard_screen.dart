@@ -20,11 +20,13 @@ import '../widgets/skeleton_view.dart';
 import '../widgets/slime_refresh_view.dart';
 import '../widgets/target_ring_view.dart';
 import '../widgets/wahana_icons.dart';
+import 'consignment_screen.dart';
 import 'customer_search_screen.dart';
 import 'login_screen.dart';
 import 'outlet_list_screen.dart';
 import 'receivables_screen.dart';
 import 'sales_history_screen.dart';
+import 'sales_stock_movement_screen.dart';
 import 'sales_stock_request_screen.dart';
 import 'spv_stock_approval_screen.dart';
 import 'stock_balance_screen.dart';
@@ -963,10 +965,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   hostActive: homeHostActive,
                   todayFisikAmount: summary.todayFisikAmount,
                   todayFisikCount: summary.todayFisikCount,
-                  todayDepositLaAmount: summary.todayDepositLaAmount,
-                  todayDepositLaCount: summary.todayDepositLaCount,
-                  todayDepositFinpayAmount: summary.todayDepositFinpayAmount,
-                  todayDepositFinpayCount: summary.todayDepositFinpayCount,
+                  todayFisikOutletCount: summary.todayFisikOutletCount,
                   yesterdayTotalAmount: summary.yesterdayTotalAmount,
                 );
               },
@@ -1663,6 +1662,15 @@ class _DashboardScreenState extends State<DashboardScreen>
       return;
     }
 
+    // Navigasi ke modul Movement Stok antar Sales (DTL_STOK_SALES_5)
+    if (cleanCode == 'DTL_STOK_SALES_5' ||
+        cleanKey == 'stock_movement' ||
+        cleanKey == 'movement_stok' ||
+        cleanTitle == 'movement stok') {
+      await _openSalesStockMovement(initialTab: 1);
+      return;
+    }
+
     // Navigasi ke modul Request Stok Sales (DTL_STOK_SALES_1)
     if (cleanCode == 'DTL_STOK_SALES_1' ||
         cleanKey == 'stock_request' ||
@@ -1672,12 +1680,17 @@ class _DashboardScreenState extends State<DashboardScreen>
       return;
     }
 
-    // Navigasi ke modul Approval Stok SPV (DTL_STOK_SALES_4)
+    // Navigasi ke modul Approval Stok (DTL_STOK_SALES_4)
+    // SPV -> Approval Request Stok dari Sales; SALES -> Approval Stok Masuk & History
     if (cleanCode == 'DTL_STOK_SALES_4' ||
         cleanKey == 'stock_request_approval' ||
         cleanKey == 'approval_stok' ||
         cleanTitle == 'approval stok') {
-      await _openSpvStockApproval();
+      if (_profile.salesLevel.toUpperCase() == 'SPV') {
+        await _openSpvStockApproval();
+      } else {
+        await _openSalesStockMovement(initialTab: 0);
+      }
       return;
     }
 
@@ -1779,6 +1792,37 @@ class _DashboardScreenState extends State<DashboardScreen>
       return;
     }
 
+    // Navigasi ke modul Konsinyasi (HDR_KONSINYASI)
+    if (cleanKey == 'consignment' ||
+        cleanKey == 'konsinyasi' ||
+        cleanKey == 'hdr_konsinyasi' ||
+        cleanTitle == 'konsinyasi') {
+      await Navigator.of(context).push<void>(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 280),
+          pageBuilder: (_, __, ___) => const ConsignmentScreen(),
+          transitionsBuilder: (_, anim, __, child) {
+            final curved =
+                CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.05, 0.0),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        ),
+      );
+      if (!mounted) return;
+      unawaited(_refreshFromServer(silent: true));
+      unawaited(_loadSalesActivities(_activityFilter, silent: true));
+      return;
+    }
+
     if (customMessage != null && customMessage.isNotEmpty) {
       _showCustomInfoSnackBar(customMessage);
       return;
@@ -1844,6 +1888,17 @@ class _DashboardScreenState extends State<DashboardScreen>
       MaterialPageRoute<void>(builder: (_) => const SalesStockRequestScreen()),
     );
     if (!mounted) return;
+    unawaited(_loadSalesActivities(_activityFilter, silent: true));
+  }
+
+  Future<void> _openSalesStockMovement({int initialTab = 1}) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SalesStockMovementScreen(initialTab: initialTab),
+      ),
+    );
+    if (!mounted) return;
+    unawaited(_refreshFromServer(silent: true));
     unawaited(_loadSalesActivities(_activityFilter, silent: true));
   }
 
@@ -2192,23 +2247,23 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
               ),
 
-            // 1. Grid 2x2 Kartu KPI Ringkas
+            // 1. Grid 2x2 Kartu KPI Ringkas (Murni SO Fisik)
             Row(
               children: [
                 Expanded(
                   child: _buildStatKpiCard(
                     label: 'Total Omzet',
                     value: formatDashboardRupiah(stats.totalOmzet),
-                    sub: '${stats.fisikSoCount + stats.depositCount} transaksi',
+                    sub: '${stats.fisikSoCount} SO Fisik',
                     accent: WahanaColors.maroon,
                   ),
                 ),
                 const SizedBox(width: 9.0),
                 Expanded(
                   child: _buildStatKpiCard(
-                    label: 'SO Fisik',
+                    label: 'Total Qty',
                     value: '${stats.fisikQty} pcs',
-                    sub: formatDashboardRupiah(stats.fisikAmount),
+                    sub: '${stats.fisikSoCount} transaksi SO',
                     accent: WahanaColors.logoGreenDark,
                   ),
                 ),
@@ -2219,9 +2274,9 @@ class _DashboardScreenState extends State<DashboardScreen>
               children: [
                 Expanded(
                   child: _buildStatKpiCard(
-                    label: 'Deposit',
-                    value: formatDashboardRupiah(stats.depositTotal),
-                    sub: '${stats.depositCount} trx (LA & Finpay)',
+                    label: 'Outlet Belanja',
+                    value: '${stats.outletCount} Outlet',
+                    sub: 'Order fisik periode ini',
                     accent: const Color(0xFF0369A1),
                   ),
                 ),
@@ -2327,7 +2382,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
             const SizedBox(height: 12.0),
 
-            // 3. Komposisi Penjualan (Fisik vs LA vs Finpay)
+            // 3. Komposisi Penjualan per Tipe Produk (Dinamis dari product_categories)
             NeuBox(
               style: NeuStyle.raised,
               radius: 18.0,
@@ -2336,7 +2391,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Komposisi Penjualan',
+                    'Komposisi per Tipe Produk',
                     style: TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
@@ -2348,61 +2403,51 @@ class _DashboardScreenState extends State<DashboardScreen>
                     borderRadius: BorderRadius.circular(8.0),
                     child: SizedBox(
                       height: 11.0,
-                      child: stats.totalOmzet <= 0
+                      child: stats.compositionByType.isEmpty ||
+                              stats.totalOmzet <= 0
                           ? Container(color: WahanaColors.skeleton)
                           : Row(
                               children: [
-                                if (stats.fisikPct > 0)
-                                  Expanded(
-                                    flex: stats.fisikPct,
-                                    child: Container(
-                                      color: WahanaColors.logoGreenDark,
+                                for (int i = 0;
+                                    i < stats.compositionByType.length;
+                                    i++)
+                                  if (stats.compositionByType[i].pct > 0)
+                                    Expanded(
+                                      flex: stats.compositionByType[i].pct,
+                                      child: Container(
+                                        color: _typeCompColor(i),
+                                      ),
                                     ),
-                                  ),
-                                if (stats.laPct > 0)
-                                  Expanded(
-                                    flex: stats.laPct,
-                                    child: Container(
-                                      color: const Color(0xFF0284C7),
-                                    ),
-                                  ),
-                                if (stats.finpayPct > 0)
-                                  Expanded(
-                                    flex: stats.finpayPct,
-                                    child: Container(
-                                      color: const Color(0xFF7E22CE),
-                                    ),
-                                  ),
                               ],
                             ),
                     ),
                   ),
                   const SizedBox(height: 10.0),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildCompLegend(
-                          color: WahanaColors.logoGreenDark,
-                          label: 'Fisik ${stats.fisikPct}%',
-                          amount: _compactRupiah(stats.fisikAmount),
-                        ),
+                  if (stats.compositionByType.isEmpty)
+                    const Text(
+                      'Belum ada penjualan fisik pada periode ini',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: WahanaColors.textSecondary,
                       ),
-                      Expanded(
-                        child: _buildCompLegend(
-                          color: const Color(0xFF0284C7),
-                          label: 'LA ${stats.laPct}%',
-                          amount: _compactRupiah(stats.depositLaAmount),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildCompLegend(
-                          color: const Color(0xFF7E22CE),
-                          label: 'Finpay ${stats.finpayPct}%',
-                          amount: _compactRupiah(stats.depositFinpayAmount),
-                        ),
-                      ),
-                    ],
-                  ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 14.0,
+                      runSpacing: 8.0,
+                      children: [
+                        for (int i = 0;
+                            i < stats.compositionByType.length;
+                            i++)
+                          _buildCompLegend(
+                            color: _typeCompColor(i),
+                            label:
+                                '${stats.compositionByType[i].label} ${stats.compositionByType[i].pct}%',
+                            amount:
+                                '${_compactRupiah(stats.compositionByType[i].amount)} • ${stats.compositionByType[i].qty} pcs',
+                          ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -2544,15 +2589,28 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  Color _typeCompColor(int index) {
+    const palette = <Color>[
+      WahanaColors.logoGreenDark,
+      Color(0xFF0284C7),
+      Color(0xFF7E22CE),
+      Color(0xFFD97706),
+      WahanaColors.maroon,
+    ];
+    return palette[index % palette.length];
+  }
+
   Widget _buildCompLegend({
     required Color color,
     required String label,
     required String amount,
   }) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 8.0,
@@ -2560,16 +2618,14 @@ class _DashboardScreenState extends State<DashboardScreen>
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
             const SizedBox(width: 5.0),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 10.8,
-                  fontWeight: FontWeight.w700,
-                  color: WahanaColors.ink,
-                ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.8,
+                fontWeight: FontWeight.w700,
+                color: WahanaColors.ink,
               ),
             ),
           ],
@@ -2855,6 +2911,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       iconData = act.clickable
           ? Icons.assignment_turned_in_rounded
           : Icons.inventory_2_outlined;
+    } else if (act.activityType.startsWith('SM_')) {
+      iconData = act.activityType == 'SM_INCOMING'
+          ? Icons.move_to_inbox_rounded
+          : Icons.swap_horiz_rounded;
     } else if (act.activityType == 'DEPOSIT_ORDER') {
       iconData = Icons.account_balance_wallet_outlined;
     }
@@ -2881,12 +2941,18 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     final bool canOpenSpvApproval =
         act.clickable && act.target == 'stock_request_approval';
+    final bool canOpenIncomingSm = act.activityType == 'SM_INCOMING';
+    final bool isInteractive = canOpenSpvApproval || canOpenIncomingSm;
 
     return NeuBox(
       style: NeuStyle.raised,
       radius: 18.0,
-      interactive: canOpenSpvApproval,
-      onTap: canOpenSpvApproval ? _openSpvStockApproval : null,
+      interactive: isInteractive,
+      onTap: canOpenSpvApproval
+          ? _openSpvStockApproval
+          : (canOpenIncomingSm
+              ? () => _openSalesStockMovement(initialTab: 0)
+              : null),
       padding: const EdgeInsets.all(14.0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -2,6 +2,7 @@ package com.example.demo_erp4
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
@@ -11,6 +12,8 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -18,13 +21,16 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -34,10 +40,13 @@ class MainActivity : FlutterActivity() {
     private val prefsChannelName = "wahana_pos/prefs"
     private val locationChannelName = "wahana_pos/location"
     private val printerChannelName = "wahana_pos/printer"
+    private val cameraChannelName = "wahana_pos/camera"
     private val prefsName = "wahana_pos_session"
 
     private val locationRequestCode = 9401
     private val bluetoothRequestCode = 9402
+    private val cameraPermRequestCode = 9403
+    private val cameraCaptureRequestCode = 9404
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -45,6 +54,8 @@ class MainActivity : FlutterActivity() {
 
     private var pendingLocationResult: MethodChannel.Result? = null
     private var pendingBluetoothResult: MethodChannel.Result? = null
+    private var pendingCameraResult: MethodChannel.Result? = null
+    private var pendingCameraFile: File? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -111,6 +122,36 @@ class MainActivity : FlutterActivity() {
                                     locationRequestCode
                                 )
                             }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // 4. Channel Kamera Native (Khusus foto bukti konsinyasi — langsung kamera, tanpa galeri)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, cameraChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "capturePhoto" -> {
+                        if (pendingCameraResult != null) {
+                            result.success(
+                                mapOf(
+                                    "success" to false,
+                                    "cancelled" to false,
+                                    "message" to "Kamera sedang terbuka."
+                                )
+                            )
+                            return@setMethodCallHandler
+                        }
+                        if (hasCameraPermission()) {
+                            launchNativeCamera(result)
+                        } else {
+                            pendingCameraResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.CAMERA),
+                                cameraPermRequestCode
+                            )
                         }
                     }
                     else -> result.notImplemented()
@@ -456,6 +497,141 @@ class MainActivity : FlutterActivity() {
                             "enabled" to false,
                             "granted" to false,
                             "devices" to emptyList<Map<String, Any>>()
+                        )
+                    )
+                }
+            }
+        } else if (requestCode == cameraPermRequestCode) {
+            val res = pendingCameraResult
+            pendingCameraResult = null
+            if (res != null) {
+                if (hasCameraPermission()) {
+                    launchNativeCamera(res)
+                } else {
+                    res.success(
+                        mapOf(
+                            "success" to false,
+                            "cancelled" to false,
+                            "message" to "Izin kamera ditolak. Aktifkan izin kamera di pengaturan aplikasi."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    @Suppress("DEPRECATION")
+    private fun launchNativeCamera(result: MethodChannel.Result) {
+        try {
+            val dir = File(cacheDir, "camera")
+            if (!dir.exists()) dir.mkdirs()
+            val photoFile = File(dir, "kn_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${applicationContext.packageName}.fileprovider",
+                photoFile
+            )
+            val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            pendingCameraResult = result
+            pendingCameraFile = photoFile
+            startActivityForResult(intent, cameraCaptureRequestCode)
+        } catch (e: Throwable) {
+            pendingCameraResult = null
+            pendingCameraFile = null
+            result.success(
+                mapOf(
+                    "success" to false,
+                    "cancelled" to false,
+                    "message" to "Gagal membuka kamera: ${e.message ?: "perangkat tidak mendukung"}"
+                )
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != cameraCaptureRequestCode) return
+
+        val res = pendingCameraResult
+        val file = pendingCameraFile
+        pendingCameraResult = null
+        pendingCameraFile = null
+        if (res == null) return
+
+        if (resultCode != Activity.RESULT_OK || file == null || !file.exists() || file.length() <= 0L) {
+            try { file?.delete() } catch (_: Throwable) {}
+            res.success(
+                mapOf(
+                    "success" to false,
+                    "cancelled" to true,
+                    "message" to "Pengambilan foto dibatalkan."
+                )
+            )
+            return
+        }
+
+        ioExecutor.execute {
+            try {
+                // Decode + scale proporsional maksimal 1080px agar ringan & cepat diunggah
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+                val maxDim = 1080
+                var sample = 1
+                while ((opts.outWidth / sample) > maxDim * 2 || (opts.outHeight / sample) > maxDim * 2) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val rawBmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+                    ?: throw IOException("File foto tidak terbaca.")
+
+                val scaledBmp = if (rawBmp.width > maxDim || rawBmp.height > maxDim) {
+                    val ratio = minOf(maxDim.toFloat() / rawBmp.width, maxDim.toFloat() / rawBmp.height)
+                    val w = maxOf(1, (rawBmp.width * ratio).toInt())
+                    val h = maxOf(1, (rawBmp.height * ratio).toInt())
+                    Bitmap.createScaledBitmap(rawBmp, w, h, true).also {
+                        if (it !== rawBmp) rawBmp.recycle()
+                    }
+                } else {
+                    rawBmp
+                }
+
+                val baos = ByteArrayOutputStream()
+                scaledBmp.compress(Bitmap.CompressFormat.JPEG, 76, baos)
+                scaledBmp.recycle()
+                val bytes = baos.toByteArray()
+                val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                try { file.delete() } catch (_: Throwable) {}
+
+                mainHandler.post {
+                    res.success(
+                        mapOf(
+                            "success" to true,
+                            "cancelled" to false,
+                            "base64" to b64,
+                            "byteLength" to bytes.size
+                        )
+                    )
+                }
+            } catch (e: Throwable) {
+                try { file.delete() } catch (_: Throwable) {}
+                mainHandler.post {
+                    res.success(
+                        mapOf(
+                            "success" to false,
+                            "cancelled" to false,
+                            "message" to "Gagal memproses foto: ${e.message ?: "error"}"
                         )
                     )
                 }

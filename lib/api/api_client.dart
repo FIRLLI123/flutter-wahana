@@ -4,12 +4,14 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/consignment_models.dart';
 import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
 import '../models/mobile_stats_models.dart';
 import '../models/order_flow_models.dart';
 import '../models/receivable_models.dart';
 import '../models/stock_balance_models.dart';
+import '../models/stock_movement_models.dart';
 import '../models/stock_mutation_models.dart';
 import '../models/visit_models.dart';
 import 'session_manager.dart';
@@ -896,6 +898,50 @@ class ApiClient {
     }
   }
 
+  static Future<Map<String, dynamic>> _authorizedPostJson({
+    required String path,
+    required String token,
+    required Map<String, dynamic> body,
+  }) async {
+    try {
+      final res = await _sendRequest(
+        method: 'POST',
+        path: path,
+        token: token,
+        jsonBody: jsonEncode(body),
+      );
+
+      if (res.statusCode == 401) {
+        _throwUnauthorized(res.body);
+      }
+
+      final Map<String, dynamic> jsonMap =
+          _decodeJsonOrThrow(res.body, res.statusCode);
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          jsonMap['success'] == true) {
+        return jsonMap;
+      }
+
+      throw ApiFailure(
+        message: (jsonMap['message'] ??
+                'Gagal memproses permintaan (HTTP ${res.statusCode}).')
+            .toString(),
+      );
+    } on ApiFailure {
+      rethrow;
+    } on TimeoutException {
+      throw const ApiFailure(message: 'Waktu koneksi ke server habis.');
+    } on SocketException {
+      throw const ApiFailure(
+        message:
+            'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      );
+    } catch (e) {
+      throw ApiFailure(message: 'Gangguan jaringan: $e');
+    }
+  }
+
   static Never _throwUnauthorized(String body) {
     String msg = 'Sesi login berakhir. Silakan masuk kembali.';
     try {
@@ -999,6 +1045,85 @@ class ApiClient {
     final data =
         (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
     return SalesHistoryResponse.fromJson(data);
+  }
+
+  static Future<StockMovementInitResponse> fetchStockMovementInit({
+    required String token,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-movements/init',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return StockMovementInitResponse.fromJson(data);
+  }
+
+  static Future<StockMovementListResponse> fetchStockMovements({
+    required String token,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/stock-movements',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return StockMovementListResponse.fromJson(data);
+  }
+
+  static Future<String> sendStockMovement({
+    required String token,
+    required int targetSalesId,
+    required List<Map<String, dynamic>> items,
+    String notes = '',
+  }) async {
+    final jsonMap = await _authorizedPostJson(
+      path: '/api/mobile/stock-movements/send',
+      token: token,
+      body: {
+        'target_sales_id': targetSalesId,
+        'items': items,
+        'notes': notes,
+      },
+    );
+    return (jsonMap['message'] ?? 'Stok berhasil dikirim.').toString();
+  }
+
+  static Future<String> approveStockMovement({
+    required String token,
+    required int movementId,
+  }) async {
+    final jsonMap = await _authorizedPostJson(
+      path: '/api/mobile/stock-movements/$movementId/approve',
+      token: token,
+      body: const {},
+    );
+    return (jsonMap['message'] ?? 'Stok masuk berhasil diterima.').toString();
+  }
+
+  static Future<String> rejectStockMovement({
+    required String token,
+    required int movementId,
+    required String reason,
+  }) async {
+    final jsonMap = await _authorizedPostJson(
+      path: '/api/mobile/stock-movements/$movementId/reject',
+      token: token,
+      body: {'reason': reason},
+    );
+    return (jsonMap['message'] ?? 'Stok masuk berhasil ditolak.').toString();
+  }
+
+  static Future<String> cancelStockMovement({
+    required String token,
+    required int movementId,
+  }) async {
+    final jsonMap = await _authorizedPostJson(
+      path: '/api/mobile/stock-movements/$movementId/cancel',
+      token: token,
+      body: const {},
+    );
+    return (jsonMap['message'] ?? 'Kiriman stok dibatalkan.').toString();
   }
 
   static Future<MobileStatsResponse> fetchStats({
@@ -1313,6 +1438,118 @@ class ApiClient {
     } catch (e) {
       throw ApiFailure(message: 'Gangguan jaringan: $e');
     }
+  }
+
+  // =========================================================================
+  // MODUL KONSINYASI (KN / SO KONSINYASI / AUTO-RETUR RK)
+  // =========================================================================
+
+  static Future<ConsignmentListResponse> fetchConsignments({
+    required String token,
+    String tab = 'open',
+    String query = '',
+    int? salesId,
+  }) async {
+    final params = <String, String>{'tab': tab};
+    if (query.trim().isNotEmpty) params['q'] = query.trim();
+    if (salesId != null && salesId > 0) params['sales_id'] = salesId.toString();
+
+    final qs = Uri(queryParameters: params).query;
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/consignments?$qs',
+      token: token,
+    );
+    final data = (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return ConsignmentListResponse.fromJson(data);
+  }
+
+  static Future<ConsignmentCreateInitResponse> fetchConsignmentCreateInit({
+    required String token,
+    String query = '',
+  }) async {
+    final qs = query.trim().isNotEmpty
+        ? '?${Uri(queryParameters: {'q': query.trim()}).query}'
+        : '';
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/consignments/create-init$qs',
+      token: token,
+    );
+    final data = (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return ConsignmentCreateInitResponse.fromJson(data);
+  }
+
+  static Future<({String message, ConsignmentRecord? consignment})>
+      submitConsignment({
+    required String token,
+    required int customerId,
+    required String expiredDate,
+    required List<Map<String, dynamic>> items,
+    required String photoBase64,
+    String? notes,
+  }) async {
+    final jsonMap = await _authorizedPostJson(
+      path: '/api/mobile/consignments/submit',
+      token: token,
+      body: {
+        'customer_id': customerId,
+        'expired_date': expiredDate,
+        'items': items,
+        'photo_base64': photoBase64,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    final data = (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final cRaw = data['consignment'];
+    return (
+      message: (jsonMap['message'] ?? 'Konsinyasi berhasil dibuat.').toString(),
+      consignment: cRaw is Map
+          ? ConsignmentRecord.fromJson(Map<String, dynamic>.from(cRaw))
+          : null,
+    );
+  }
+
+  static Future<ConsignmentSettleInitResponse> fetchConsignmentSettleInit({
+    required String token,
+    required int consignmentId,
+  }) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/consignments/$consignmentId/settle-init',
+      token: token,
+    );
+    final data = (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return ConsignmentSettleInitResponse.fromJson(data);
+  }
+
+  static Future<ConsignmentSettleResult> settleConsignment({
+    required String token,
+    required int consignmentId,
+    required List<Map<String, dynamic>> soldItems,
+    int? programId,
+    String? notes,
+  }) async {
+    final jsonMap = await _authorizedPostJson(
+      path: '/api/mobile/consignments/$consignmentId/settle',
+      token: token,
+      body: {
+        'sold_items': soldItems,
+        if (programId != null && programId > 0) 'program_id': programId,
+        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      },
+    );
+    final data = (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rRaw = data['so_receipt'];
+    return ConsignmentSettleResult(
+      message: (jsonMap['message'] ?? 'Konsinyasi berhasil diproses.').toString(),
+      docNumber: (data['doc_number'] ?? '-').toString(),
+      status: (data['status'] ?? '').toString(),
+      soldQty: _toInt(data['sold_qty']),
+      returnedQty: _toInt(data['returned_qty']),
+      soNumber: data['so_number']?.toString(),
+      returnDocNumber: data['return_doc_number']?.toString(),
+      soReceipt: rRaw is Map
+          ? SoSubmitResult.fromJson(Map<String, dynamic>.from(rRaw))
+          : null,
+    );
   }
 
   static int _toInt(dynamic value) {

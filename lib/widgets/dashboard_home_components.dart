@@ -400,6 +400,7 @@ class DashboardHeroSalesCard extends StatefulWidget {
   final bool hostActive;
   final int todayFisikAmount;
   final int todayFisikCount;
+  final int todayFisikOutletCount;
   final int todayDepositLaAmount;
   final int todayDepositLaCount;
   final int todayDepositFinpayAmount;
@@ -420,6 +421,7 @@ class DashboardHeroSalesCard extends StatefulWidget {
     required this.hostActive,
     this.todayFisikAmount = 0,
     this.todayFisikCount = 0,
+    this.todayFisikOutletCount = 0,
     this.todayDepositLaAmount = 0,
     this.todayDepositLaCount = 0,
     this.todayDepositFinpayAmount = 0,
@@ -677,24 +679,22 @@ class _DashboardHeroSalesCardState extends State<DashboardHeroSalesCard>
   }
 
   Widget _buildBackFace() {
-    final int todayCombined = widget.todayFisikAmount +
-        widget.todayDepositLaAmount +
-        widget.todayDepositFinpayAmount;
+    final int todayFisik = widget.todayFisikAmount;
     final int yest = widget.yesterdayTotalAmount;
 
     String deltaText;
     Color deltaColor;
     if (yest > 0) {
-      final double pct = ((todayCombined - yest) / yest) * 100.0;
+      final double pct = ((todayFisik - yest) / yest) * 100.0;
       final String sign = pct >= 0 ? '▲ +' : '▼ ';
       deltaText = '$sign${pct.toStringAsFixed(1)}%';
       deltaColor =
           pct >= 0 ? WahanaColors.logoGreenBright : const Color(0xFFFDA4AF);
-    } else if (todayCombined > 0) {
+    } else if (todayFisik > 0) {
       deltaText = '▲ Aktif hari ini';
       deltaColor = WahanaColors.logoGreenBright;
     } else {
-      deltaText = 'Belum ada transaksi';
+      deltaText = 'Belum ada SO';
       deltaColor = WahanaColors.onHero70;
     }
 
@@ -719,7 +719,7 @@ class _DashboardHeroSalesCardState extends State<DashboardHeroSalesCard>
                   ),
                 ),
                 child: const Text(
-                  'Rincian Penjualan Hari Ini',
+                  'Ringkasan Hari Ini',
                   style: TextStyle(
                     fontSize: 11.0,
                     fontWeight: FontWeight.w700,
@@ -758,25 +758,25 @@ class _DashboardHeroSalesCardState extends State<DashboardHeroSalesCard>
             ],
           ),
           const SizedBox(height: 9.0),
-          _buildBreakdownRow(
-            title: 'Penjualan Fisik',
-            sub: '${widget.todayFisikCount} SO • ${widget.qtySold} pcs',
-            amount: widget.todayFisikAmount,
+          _buildMetricRow(
+            title: 'Jumlah SO',
+            sub: 'Transaksi penjualan fisik',
+            valueText: '${widget.todayFisikCount} SO',
             valColor: WahanaColors.logoGreenBright,
           ),
           const SizedBox(height: 6.0),
-          _buildBreakdownRow(
-            title: 'Deposit LA',
-            sub: '${widget.todayDepositLaCount} transaksi',
-            amount: widget.todayDepositLaAmount,
+          _buildMetricRow(
+            title: 'Total Qty',
+            sub: 'Produk fisik terjual',
+            valueText: '${widget.qtySold} pcs',
             valColor: const Color(0xFF7DD3FC),
           ),
           const SizedBox(height: 6.0),
-          _buildBreakdownRow(
-            title: 'Deposit Finpay',
-            sub: '${widget.todayDepositFinpayCount} transaksi',
-            amount: widget.todayDepositFinpayAmount,
-            valColor: const Color(0xFFD8B4FE),
+          _buildMetricRow(
+            title: 'Outlet Belanja',
+            sub: 'Outlet aktif order hari ini',
+            valueText: '${widget.todayFisikOutletCount} Outlet',
+            valColor: const Color(0xFFFDE68A),
           ),
           const SizedBox(height: 8.0),
           Row(
@@ -805,10 +805,10 @@ class _DashboardHeroSalesCardState extends State<DashboardHeroSalesCard>
     );
   }
 
-  Widget _buildBreakdownRow({
+  Widget _buildMetricRow({
     required String title,
     required String sub,
-    required int amount,
+    required String valueText,
     required Color valColor,
   }) {
     return Container(
@@ -843,7 +843,7 @@ class _DashboardHeroSalesCardState extends State<DashboardHeroSalesCard>
             ),
           ),
           Text(
-            formatDashboardRupiah(amount),
+            valueText,
             style: TextStyle(
               fontSize: 12.8,
               fontWeight: FontWeight.w800,

@@ -325,63 +325,12 @@ class _LoginScreenState extends State<LoginScreen>
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  // Lencana merek ringkas Velo Force + Logo Resmi
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius:
-                                            BorderRadius.circular(7.0),
-                                        child: Image.asset(
-                                          'assets/images/logo_wahana.png',
-                                          width: 24.0,
-                                          height: 24.0,
-                                          fit: BoxFit.contain,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 7.0),
-                                      const Text.rich(
-                                        TextSpan(
-                                          children: [
-                                            TextSpan(
-                                              text: 'Velo ',
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: 0.6,
-                                                color: WahanaColors.maroon,
-                                              ),
-                                            ),
-                                            TextSpan(
-                                              text: 'Force',
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: 0.6,
-                                                color: WahanaColors.logoGreenDark,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2.0),
-
                                   // Maskot Slime interaktif
                                   SlimeView(controller: _slimeController),
 
-                                  const SizedBox(height: 2.0),
-                                  const Text(
-                                    WahanaStrings.loginTitle,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 22.0,
-                                      fontWeight: FontWeight.w500,
-                                      color: WahanaColors.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4.0),
+                                  const SizedBox(height: 8.0),
+                                  const _VeloForceShimmerBrand(),
+                                  const SizedBox(height: 5.0),
                                   const Text(
                                     WahanaStrings.loginSub,
                                     textAlign: TextAlign.center,
@@ -683,6 +632,136 @@ class _LoginScreenState extends State<LoginScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Judul merek "Velo Force" dengan logo resmi & animasi kilau cahaya diagonal halus (Opsi A).
+class _VeloForceShimmerBrand extends StatefulWidget {
+  const _VeloForceShimmerBrand();
+
+  @override
+  State<_VeloForceShimmerBrand> createState() => _VeloForceShimmerBrandState();
+}
+
+class _VeloForceShimmerBrandState extends State<_VeloForceShimmerBrand>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _shimmerCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _shimmerCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _shimmerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool disableAnim =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final Widget brandRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 32.0,
+          height: 32.0,
+          padding: const EdgeInsets.all(3.0),
+          decoration: BoxDecoration(
+            color: WahanaColors.white,
+            borderRadius: BorderRadius.circular(9.5),
+            border: Border.all(
+              color: WahanaColors.logoGreen.withValues(alpha: 0.28),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 8.0,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(6.5),
+            child: Image.asset(
+              'assets/images/logo_wahana.png',
+              fit: BoxFit.contain,
+            ),
+          ),
+        ),
+        const SizedBox(width: 9.0),
+        const Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: 'Velo ',
+                style: TextStyle(
+                  fontSize: 26.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.4,
+                  height: 1.1,
+                  color: WahanaColors.maroon,
+                ),
+              ),
+              TextSpan(
+                text: 'Force',
+                style: TextStyle(
+                  fontSize: 26.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.4,
+                  height: 1.1,
+                  color: WahanaColors.logoGreenDark,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (disableAnim) {
+      return brandRow;
+    }
+
+    return AnimatedBuilder(
+      animation: _shimmerCtrl,
+      child: brandRow,
+      builder: (context, child) {
+        final double v = _shimmerCtrl.value;
+        // Diam di 60% awal, lalu kilau cahaya melintas mulus di 40% akhir
+        if (v < 0.60) {
+          return child!;
+        }
+        final double t = Curves.easeInOut.transform((v - 0.60) / 0.40);
+        final double slide = -1.4 + (t * 2.8);
+
+        return ShaderMask(
+          blendMode: BlendMode.srcATop,
+          shaderCallback: (bounds) {
+            return LinearGradient(
+              begin: Alignment(slide - 0.45, -0.5),
+              end: Alignment(slide + 0.45, 0.5),
+              colors: [
+                Colors.transparent,
+                Colors.white.withValues(alpha: 0.68),
+                Colors.transparent,
+              ],
+              stops: const [0.0, 0.5, 1.0],
+            ).createShader(bounds);
+          },
+          child: child,
+        );
+      },
     );
   }
 }

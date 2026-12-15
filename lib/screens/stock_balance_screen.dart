@@ -246,6 +246,9 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
       if (s != null) parts.add(s.name);
     }
     if (parts.isEmpty) {
+      if (_filters.salesLevel == 'SPV') {
+        return 'Gudang MAIN, INVENTORY & Tim Sales (1 TAP)';
+      }
       return _filters.scopeLabel.isNotEmpty
           ? _filters.scopeLabel
           : 'Semua Gudang Sesuai Akses';
@@ -412,7 +415,9 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
                               ),
                               const SizedBox(height: 14.0),
                             ],
-                            if (level == 'BM' || level == 'GM') ...[
+                            if (level == 'SPV' ||
+                                level == 'BM' ||
+                                level == 'GM') ...[
                               _buildSheetLabel('Jenis Gudang'),
                               const SizedBox(height: 6.0),
                               Wrap(
@@ -442,7 +447,9 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
                               ),
                               const SizedBox(height: 14.0),
                             ],
-                            if ((level == 'BM' || level == 'GM') &&
+                            if ((level == 'SPV' ||
+                                    level == 'BM' ||
+                                    level == 'GM') &&
                                 (draftWhType == 'MAIN' ||
                                     draftWhType == 'INVENTORY') &&
                                 filteredNonSalesWh.isNotEmpty) ...[
@@ -670,7 +677,7 @@ class _StockBalanceScreenState extends State<StockBalanceScreen> {
                 ),
                 _buildScopeInfoRow(
                   'SPV',
-                  'Melihat & memilih stok gudang tim sales binaan (1 TAP).',
+                  'Melihat stok Gudang MAIN, INVENTORY & tim sales binaan (1 TAP).',
                   isCurrent: level == 'SPV',
                 ),
                 _buildScopeInfoRow(

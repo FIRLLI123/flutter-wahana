@@ -531,33 +531,7 @@ class _SpvStockApprovalScreenState extends State<SpvStockApprovalScreen> {
           const SizedBox(height: 8.0),
 
           // Daftar Item
-          for (final it in rec.items)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2.5),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      it.productName,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: WahanaColors.ink,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${it.quantity} ${it.uom}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: WahanaColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          for (final it in rec.items) _buildItemRow(it),
 
           if (rec.notes != null && rec.notes!.trim().isNotEmpty) ...[
             const SizedBox(height: 8.0),
@@ -638,6 +612,92 @@ class _SpvStockApprovalScreenState extends State<SpvStockApprovalScreen> {
                     ),
                   ),
                 ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildItemRow(StockRequestItemLine it) {
+    final totalTap = it.tapTotalStock;
+    final isSufficient = totalTap != null && totalTap >= it.quantity;
+    final pillBg = isSufficient
+        ? const Color(0xFFECFDF5)
+        : const Color(0xFFFFF1F2);
+    final pillBorder = isSufficient
+        ? const Color(0xFFA7F3D0)
+        : const Color(0xFFFECDD3);
+    final pillFg = isSufficient
+        ? const Color(0xFF047857)
+        : const Color(0xFFBE123C);
+
+    Widget stockPill(String label, {Color? bg, Color? border, Color? fg}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2.0),
+        decoration: BoxDecoration(
+          color: bg ?? pillBg,
+          borderRadius: BorderRadius.circular(5.0),
+          border: Border.all(color: border ?? pillBorder, width: 0.8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.0,
+            fontWeight: FontWeight.w700,
+            color: fg ?? pillFg,
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  it.productName,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: WahanaColors.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8.0),
+              Text(
+                '${it.quantity} ${it.uom}',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: WahanaColors.ink,
+                ),
+              ),
+            ],
+          ),
+          if (totalTap != null) ...[
+            const SizedBox(height: 3.5),
+            Wrap(
+              spacing: 5.0,
+              runSpacing: 4.0,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (it.hasMainWh) stockPill('MAIN: ${it.tapMainStock ?? 0}'),
+                if (it.hasInvWh) stockPill('INV: ${it.tapInvStock ?? 0}'),
+                if (!it.hasMainWh && !it.hasInvWh) stockPill('Gudang TAP: 0'),
+                if (!isSufficient)
+                  stockPill(
+                    'Stok kurang',
+                    bg: const Color(0xFFFEF3C7),
+                    border: const Color(0xFFFDE68A),
+                    fg: const Color(0xFFB45309),
+                  ),
               ],
             ),
           ],

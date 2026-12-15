@@ -166,6 +166,7 @@ class DashboardSummary {
   final bool visitIsTeam;
   final int todayFisikAmount;
   final int todayFisikCount;
+  final int todayFisikOutletCount;
   final int todayDepositLaAmount;
   final int todayDepositLaCount;
   final int todayDepositFinpayAmount;
@@ -194,6 +195,7 @@ class DashboardSummary {
     this.visitIsTeam = false,
     this.todayFisikAmount = 0,
     this.todayFisikCount = 0,
+    this.todayFisikOutletCount = 0,
     this.todayDepositLaAmount = 0,
     this.todayDepositLaCount = 0,
     this.todayDepositFinpayAmount = 0,
@@ -257,6 +259,7 @@ class DashboardSummary {
         'visit_is_team': visitIsTeam,
         'today_fisik_amount': todayFisikAmount,
         'today_fisik_count': todayFisikCount,
+        'today_fisik_outlet_count': todayFisikOutletCount,
         'today_deposit_la_amount': todayDepositLaAmount,
         'today_deposit_la_count': todayDepositLaCount,
         'today_deposit_finpay_amount': todayDepositFinpayAmount,
@@ -378,6 +381,7 @@ class DashboardMapper {
       visitIsTeam: map['visit_is_team'] == true,
       todayFisikAmount: _toInt(map['today_fisik_amount']),
       todayFisikCount: _toInt(map['today_fisik_count']),
+      todayFisikOutletCount: _toInt(map['today_fisik_outlet_count']),
       todayDepositLaAmount: _toInt(map['today_deposit_la_amount']),
       todayDepositLaCount: _toInt(map['today_deposit_la_count']),
       todayDepositFinpayAmount: _toInt(map['today_deposit_finpay_amount']),

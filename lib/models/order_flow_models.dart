@@ -1528,6 +1528,11 @@ class StockRequestItemLine {
   final String productName;
   final String uom;
   final int quantity;
+  final int? tapMainStock;
+  final int? tapInvStock;
+  final int? tapTotalStock;
+  final bool hasMainWh;
+  final bool hasInvWh;
 
   const StockRequestItemLine({
     required this.productId,
@@ -1535,15 +1540,27 @@ class StockRequestItemLine {
     required this.productName,
     required this.uom,
     required this.quantity,
+    this.tapMainStock,
+    this.tapInvStock,
+    this.tapTotalStock,
+    this.hasMainWh = false,
+    this.hasInvWh = false,
   });
 
   factory StockRequestItemLine.fromJson(Map<String, dynamic> json) {
+    final hasTapStock = json.containsKey('tap_total_stock') &&
+        json['tap_total_stock'] != null;
     return StockRequestItemLine(
       productId: _asInt(json['product_id']),
       sku: (json['sku'] ?? '-').toString(),
       productName: (json['product_name'] ?? '-').toString(),
       uom: (json['uom'] ?? 'PCS').toString(),
       quantity: _asInt(json['quantity']),
+      tapMainStock: hasTapStock ? _asInt(json['tap_main_stock']) : null,
+      tapInvStock: hasTapStock ? _asInt(json['tap_inv_stock']) : null,
+      tapTotalStock: hasTapStock ? _asInt(json['tap_total_stock']) : null,
+      hasMainWh: json['has_main_wh'] == true,
+      hasInvWh: json['has_inv_wh'] == true,
     );
   }
 }

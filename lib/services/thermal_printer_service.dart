@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+import '../models/consignment_models.dart';
 import '../models/order_flow_models.dart';
 
 class PairedBluetoothDevice {
@@ -659,6 +660,93 @@ class ThermalPrinterService {
     }
     buf.writeln('==============================');
     buf.writeln(receipt.receiptMeta.footerNote);
+    return buf.toString();
+  }
+
+  /// Builder ESC/POS 58mm / 80mm untuk Bukti Titip Konsinyasi (KN).
+  static Uint8List buildConsignmentReceiptBytes(
+    ConsignmentRecord rec, {
+    int paperMm = 58,
+  }) {
+    final int cols = paperMm >= 80 ? 48 : 32;
+    final w = _EscPosWriter(cols);
+
+    w.init();
+    w.alignCenter();
+    w.bold(true);
+    w.doubleHeight(true);
+    w.writeln('PT. WAHANA PUTRA YUDHA');
+    w.doubleHeight(false);
+    w.bold(false);
+    w.writeln('Authorized Distributor Telkomsel');
+    if (rec.tapName.trim().isNotEmpty) {
+      w.writeln(_sanitizeAscii(rec.tapName));
+    }
+    w.divider('=');
+    w.bold(true);
+    w.writeln('BUKTI TITIP KONSINYASI');
+    w.bold(false);
+    w.divider('-');
+
+    w.alignLeft();
+    w.keyValue('No. KN', rec.docNumber);
+    w.keyValue('Tanggal', '${rec.consignmentDateLabel} ${rec.consignmentTime}');
+    w.keyValue('Expired', rec.expiredDateLabel);
+    w.keyValue('Sales', '${rec.salesName} (${rec.salesCode})');
+    w.divider('-');
+    w.keyValue('Outlet', rec.customerName);
+    w.keyValue('Kode', rec.customerCode);
+    if (rec.customerNomorRs != null && rec.customerNomorRs!.isNotEmpty) {
+      w.keyValue('No. RS', rec.customerNomorRs!);
+    }
+    w.divider('-');
+
+    for (final it in rec.items) {
+      w.bold(true);
+      w.writeln(_sanitizeAscii(it.productName));
+      w.bold(false);
+      w.twoColumns(
+        '${it.qtyConsigned} ${it.uom} x ${_rp(it.unitPrice)}',
+        _rp(it.subtotalEstimated),
+      );
+    }
+
+    w.divider('-');
+    w.bold(true);
+    w.twoColumns('TOTAL TITIP', '${rec.totalQty} pcs');
+    w.twoColumns('EST. NILAI', _rp(rec.estimatedTotal));
+    w.bold(false);
+    if (rec.notes != null && rec.notes!.trim().isNotEmpty) {
+      w.divider('-');
+      w.writeln('Catatan: ${_sanitizeAscii(rec.notes!)}');
+    }
+    w.divider('=');
+    w.alignCenter();
+    w.writeln('Barang titipan konsinyasi.');
+    w.writeln('Bukan bukti pelunasan / SO.');
+    w.writeln('Velo Force • Velo Dash');
+    w.feed(4);
+    return w.toBytes();
+  }
+
+  static String buildConsignmentPlainText(ConsignmentRecord rec) {
+    final buf = StringBuffer();
+    buf.writeln('*PT. WAHANA PUTRA YUDHA*');
+    buf.writeln('*BUKTI TITIP KONSINYASI*');
+    buf.writeln('==============================');
+    buf.writeln('No. KN   : ${rec.docNumber}');
+    buf.writeln('Tanggal  : ${rec.consignmentDateLabel} ${rec.consignmentTime}');
+    buf.writeln('Expired  : ${rec.expiredDateLabel}');
+    buf.writeln('Sales    : ${rec.salesName} (${rec.salesCode})');
+    buf.writeln('Outlet   : ${rec.customerName} (${rec.customerCode})');
+    buf.writeln('------------------------------');
+    for (final it in rec.items) {
+      buf.writeln('${it.productName} : ${it.qtyConsigned} ${it.uom}');
+    }
+    buf.writeln('------------------------------');
+    buf.writeln('*Total Titip : ${rec.totalQty} pcs*');
+    buf.writeln('Est. Nilai   : ${_rp(rec.estimatedTotal)}');
+    buf.writeln('==============================');
     return buf.toString();
   }
 }
