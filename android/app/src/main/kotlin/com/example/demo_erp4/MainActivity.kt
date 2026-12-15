@@ -97,7 +97,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        // 1b. Channel identitas perangkat (Android ID + Nama Model HP untuk Single-Device Lock)
+        // 1b. Channel identitas perangkat (Android ID + Model + OS + Versi APK)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -110,10 +110,40 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {
                             ""
                         }
+                        var appVersion = ""
+                        var appBuild = ""
+                        try {
+                            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                packageManager.getPackageInfo(
+                                    packageName,
+                                    PackageManager.PackageInfoFlags.of(0)
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                packageManager.getPackageInfo(packageName, 0)
+                            }
+                            appVersion = pkgInfo.versionName ?: ""
+                            appBuild = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                pkgInfo.longVersionCode.toString()
+                            } else {
+                                @Suppress("DEPRECATION")
+                                pkgInfo.versionCode.toString()
+                            }
+                        } catch (_: Exception) {
+                        }
+                        val brand = Build.MANUFACTURER?.trim().orEmpty()
+                        val model = Build.MODEL?.trim().orEmpty()
+                        val osVersion = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
                         result.success(
                             mapOf(
                                 "device_id" to androidId,
-                                "device_name" to deviceInfoLabel()
+                                "device_brand" to brand,
+                                "device_model" to model,
+                                "device_name" to deviceInfoLabel(),
+                                "os_name" to "Android",
+                                "os_version" to osVersion,
+                                "app_version" to appVersion,
+                                "app_build" to appBuild
                             )
                         )
                     }

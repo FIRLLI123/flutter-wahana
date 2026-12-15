@@ -90,6 +90,7 @@ class ApiClient {
     required String path,
     String? token,
     String? jsonBody,
+    Map<String, String>? extraHeaders,
     Duration timeout = _timeout,
   }) async {
     final Uri url = _uri(path);
@@ -117,6 +118,13 @@ class ApiClient {
           'Bearer ${token.trim()}',
         );
         req.headers.set('X-Mobile-Token', token.trim());
+      }
+      if (extraHeaders != null) {
+        extraHeaders.forEach((k, v) {
+          if (v.trim().isNotEmpty) {
+            req.headers.set(k, v.trim());
+          }
+        });
       }
       if (jsonBody != null) {
         final List<int> bytes = utf8.encode(jsonBody);
@@ -163,7 +171,7 @@ class ApiClient {
           'device_name': device.deviceName.isNotEmpty
               ? device.deviceName
               : _deviceLabel(),
-          if (device.deviceId.isNotEmpty) 'device_id': device.deviceId,
+          ...device.toLoginPayload(),
         }),
       );
 
@@ -220,11 +228,17 @@ class ApiClient {
 
   static Future<MeSyncResult> fetchMeWithMenus(String token) async {
     try {
+      final device = await DeviceInfoService.getIdentity();
+      final bool sendSync = DeviceInfoService.needsAutoSync(device);
       final res = await _sendRequest(
         method: 'GET',
         path: '/api/mobile/me',
         token: token,
+        extraHeaders: sendSync ? device.toSyncHeaders() : null,
       );
+      if (sendSync && res.statusCode >= 200 && res.statusCode < 300) {
+        DeviceInfoService.markSynced(device);
+      }
 
       if (res.statusCode == 401) {
         String msg = 'Sesi login berakhir. Silakan masuk kembali.';
