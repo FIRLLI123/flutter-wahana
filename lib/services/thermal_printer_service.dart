@@ -185,7 +185,7 @@ class ThermalPrinterService {
     w.alignCenter();
     w.bold(true);
     w.doubleHeight(true);
-    w.writeln('WAHANA POS');
+    w.writeln('VELO FORCE');
     w.doubleHeight(false);
     w.bold(false);
     w.writeln('TES KONEKSI PRINTER THERMAL');
@@ -475,7 +475,7 @@ class ThermalPrinterService {
     w.divider('=');
 
     w.alignCenter();
-    w.writeln('Dicetak via WAHANA POS Mobile');
+    w.writeln('Dicetak via Velo Force Mobile');
     w.feed(4);
 
     return w.toBytes();

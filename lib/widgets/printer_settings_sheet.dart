@@ -14,12 +14,12 @@ class PrinterSettingsSheet extends StatefulWidget {
 
   const PrinterSettingsSheet({
     super.key,
-    this.salesName = 'Sales WAHANA POS',
+    this.salesName = 'Sales Velo Force',
   });
 
   static Future<SavedPrinterConfig?> show(
     BuildContext context, {
-    String salesName = 'Sales WAHANA POS',
+    String salesName = 'Sales Velo Force',
   }) {
     return showModalBottomSheet<SavedPrinterConfig>(
       context: context,

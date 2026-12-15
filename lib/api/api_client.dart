@@ -1578,7 +1578,7 @@ class ApiClient {
   }
 
   static String _deviceLabel() {
-    if (kIsWeb) return 'WAHANA POS Flutter Web';
-    return 'WAHANA POS Flutter (${Platform.operatingSystem})';
+    if (kIsWeb) return 'Velo Force Web';
+    return 'Velo Force (${Platform.operatingSystem})';
   }
 }

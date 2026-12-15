@@ -15,7 +15,7 @@ class DeviceLocationSnapshot {
     this.longitude,
     this.accuracy,
     this.isMockLocation = false,
-    this.deviceInfo = 'WAHANA POS Mobile',
+    this.deviceInfo = 'Velo Force Mobile',
   });
 
   bool get hasCoordinates => latitude != null && longitude != null;
@@ -43,7 +43,7 @@ class LocationService {
         longitude: _toDoubleOrNull(raw['longitude']),
         accuracy: _toDoubleOrNull(raw['accuracy']),
         isMockLocation: raw['isMock'] == true,
-        deviceInfo: (raw['deviceInfo'] ?? 'WAHANA POS Mobile').toString(),
+        deviceInfo: (raw['deviceInfo'] ?? 'Velo Force Mobile').toString(),
       );
     } on MissingPluginException {
       return const DeviceLocationSnapshot();
