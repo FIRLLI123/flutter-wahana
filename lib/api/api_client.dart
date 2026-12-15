@@ -13,6 +13,7 @@ import '../models/receivable_models.dart';
 import '../models/stock_balance_models.dart';
 import '../models/stock_movement_models.dart';
 import '../models/stock_mutation_models.dart';
+import '../services/device_info_service.dart';
 import '../models/visit_models.dart';
 import 'session_manager.dart';
 
@@ -152,13 +153,17 @@ class ApiClient {
     required String password,
   }) async {
     try {
+      final device = await DeviceInfoService.getIdentity();
       final res = await _sendRequest(
         method: 'POST',
         path: '/api/mobile/login',
         jsonBody: jsonEncode({
           'email': email,
           'password': password,
-          'device_name': _deviceLabel(),
+          'device_name': device.deviceName.isNotEmpty
+              ? device.deviceName
+              : _deviceLabel(),
+          if (device.deviceId.isNotEmpty) 'device_id': device.deviceId,
         }),
       );
 

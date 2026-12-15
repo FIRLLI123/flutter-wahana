@@ -41,6 +41,7 @@ class MainActivity : FlutterActivity() {
     private val locationChannelName = "wahana_pos/location"
     private val printerChannelName = "wahana_pos/printer"
     private val cameraChannelName = "wahana_pos/camera"
+    private val deviceChannelName = "wahana_pos/device"
     private val prefsName = "wahana_pos_session"
 
     private val locationRequestCode = 9401
@@ -91,6 +92,30 @@ class MainActivity : FlutterActivity() {
                     "clear" -> {
                         prefs.edit().clear().apply()
                         result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        // 1b. Channel identitas perangkat (Android ID + Nama Model HP untuk Single-Device Lock)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getDeviceInfo" -> {
+                        val androidId = try {
+                            Settings.Secure.getString(
+                                applicationContext.contentResolver,
+                                Settings.Secure.ANDROID_ID
+                            ) ?: ""
+                        } catch (_: Exception) {
+                            ""
+                        }
+                        result.success(
+                            mapOf(
+                                "device_id" to androidId,
+                                "device_name" to deviceInfoLabel()
+                            )
+                        )
                     }
                     else -> result.notImplemented()
                 }

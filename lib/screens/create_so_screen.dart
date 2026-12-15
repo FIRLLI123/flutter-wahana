@@ -397,17 +397,19 @@ class _CreateSoScreenState extends State<CreateSoScreen>
       }
     }
 
-    final String? token = await SessionManager.getToken();
-    if (!mounted) return;
-    if (token == null) {
-      _navigateToLogin();
-      return;
-    }
-
+    // Kunci state SECARA SINKRON sebelum operasi async agar tidak pernah bisa double-klik!
     setState(() {
       _submittingOrder = true;
       _processingStageIndex = 0;
     });
+
+    final String? token = await SessionManager.getToken();
+    if (!mounted) return;
+    if (token == null) {
+      setState(() => _submittingOrder = false);
+      _navigateToLogin();
+      return;
+    }
 
     final bool disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -1950,7 +1952,8 @@ class _CreateSoScreenState extends State<CreateSoScreen>
     final int normalTotal = _cartNormalTotal;
     final int promoSaved = math.max(0, normalTotal - grandTotal);
     final bool overCredit = grandTotal > cat.credit.remainingLimit;
-    final bool canSubmit = cat.cutoff.isOpen && !overCredit && grandTotal > 0;
+    final bool canSubmit =
+        cat.cutoff.isOpen && !overCredit && grandTotal > 0 && !_submittingOrder;
     final selectedProg = _selectedProgram;
 
     return Column(
@@ -2492,73 +2495,76 @@ class _CreateSoScreenState extends State<CreateSoScreen>
       'Memotong saldo stok kanvas sales…',
     ];
 
-    return Container(
-      color: const Color(0x99171923),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 28.0),
+    return AbsorbPointer(
+      absorbing: true,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 26.0),
-        decoration: BoxDecoration(
-          color: WahanaColors.bg,
-          borderRadius: BorderRadius.circular(26.0),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            NeuBox(
-              style: NeuStyle.inset,
-              radius: 34.0,
-              width: 68.0,
-              height: 68.0,
-              margin: EdgeInsets.zero,
-              alignment: Alignment.center,
-              child: const SizedBox(
-                height: 20.0,
-                child: DotsLoadingView(color: WahanaColors.maroon),
-              ),
-            ),
-            const SizedBox(height: 16.0),
-            const Text(
-              'Memproses Sales Order',
-              style: TextStyle(
-                fontSize: 16.0,
-                fontWeight: FontWeight.w700,
-                color: WahanaColors.ink,
-              ),
-            ),
-            const SizedBox(height: 6.0),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              child: Text(
-                stageTitles[_processingStageIndex.clamp(0, 2)],
-                key: ValueKey<int>(_processingStageIndex),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12.2,
-                  color: WahanaColors.textSecondary,
+        color: const Color(0x99171923),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 28.0),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 26.0),
+          decoration: BoxDecoration(
+            color: WahanaColors.bg,
+            borderRadius: BorderRadius.circular(26.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              NeuBox(
+                style: NeuStyle.inset,
+                radius: 34.0,
+                width: 68.0,
+                height: 68.0,
+                margin: EdgeInsets.zero,
+                alignment: Alignment.center,
+                child: const SizedBox(
+                  height: 20.0,
+                  child: DotsLoadingView(color: WahanaColors.maroon),
                 ),
               ),
-            ),
-            const SizedBox(height: 16.0),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List<Widget>.generate(3, (idx) {
-                final bool done = idx <= _processingStageIndex;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  margin: const EdgeInsets.symmetric(horizontal: 4.0),
-                  width: done ? 22.0 : 8.0,
-                  height: 6.0,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(3.0),
-                    color: done
-                        ? WahanaColors.maroon
-                        : const Color(0xFFCDD4E4),
+              const SizedBox(height: 16.0),
+              const Text(
+                'Memproses Sales Order',
+                style: TextStyle(
+                  fontSize: 16.0,
+                  fontWeight: FontWeight.w700,
+                  color: WahanaColors.ink,
+                ),
+              ),
+              const SizedBox(height: 6.0),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: Text(
+                  stageTitles[_processingStageIndex.clamp(0, 2)],
+                  key: ValueKey<int>(_processingStageIndex),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12.2,
+                    color: WahanaColors.textSecondary,
                   ),
-                );
-              }),
-            ),
-          ],
+                ),
+              ),
+              const SizedBox(height: 16.0),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List<Widget>.generate(3, (idx) {
+                  final bool done = idx <= _processingStageIndex;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    margin: const EdgeInsets.symmetric(horizontal: 4.0),
+                    width: done ? 22.0 : 8.0,
+                    height: 6.0,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3.0),
+                      color: done
+                          ? WahanaColors.maroon
+                          : const Color(0xFFCDD4E4),
+                    ),
+                  );
+                }),
+              ),
+            ],
+          ),
         ),
       ),
     );

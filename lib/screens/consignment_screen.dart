@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,7 @@ import '../models/consignment_models.dart';
 import '../services/camera_service.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/wahana_colors.dart';
+import '../widgets/dots_loading_view.dart';
 import '../widgets/neu_box.dart';
 import '../widgets/printer_settings_sheet.dart';
 import 'login_screen.dart';
@@ -1103,6 +1106,8 @@ class _ConsignmentCreateScreenState extends State<ConsignmentCreateScreen> {
   int _step = 0; // 0: Pilih Outlet & Expired | 1: Pilih Item Konsinyasi
   bool _loading = true;
   bool _submitting = false;
+  int _processingStage = 0;
+  Timer? _processingTimer;
   String? _error;
 
   ConsignmentCreateInitResponse? _init;
@@ -1122,6 +1127,7 @@ class _ConsignmentCreateScreenState extends State<ConsignmentCreateScreen> {
 
   @override
   void dispose() {
+    _processingTimer?.cancel();
     _outletSearchCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
@@ -1243,17 +1249,44 @@ class _ConsignmentCreateScreenState extends State<ConsignmentCreateScreen> {
     if (_photoBase64 == null || _photoBase64!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ambil foto bukti penitipan dari kamera terlebih dahulu.'),
+          content:
+              Text('Ambil foto bukti penitipan dari kamera terlebih dahulu.'),
           backgroundColor: _kAmber,
           behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
-    final token = await SessionManager.getToken();
-    if (!mounted || token == null) return;
 
-    setState(() => _submitting = true);
+    // Kunci SECARA SINKRON sebelum async agar tidak bisa double-klik!
+    setState(() {
+      _submitting = true;
+      _processingStage = 0;
+    });
+
+    final token = await SessionManager.getToken();
+    if (!mounted) return;
+    if (token == null) {
+      setState(() => _submitting = false);
+      return;
+    }
+
+    _processingTimer?.cancel();
+    _processingTimer = Timer.periodic(
+      const Duration(milliseconds: 420),
+      (t) {
+        if (!mounted || !_submitting) {
+          t.cancel();
+          return;
+        }
+        if (_processingStage < 2) {
+          setState(() => _processingStage++);
+        }
+      },
+    );
+
+    final Stopwatch minWatch = Stopwatch()..start();
+
     try {
       final items = _cartQty.entries
           .where((e) => e.value > 0)
@@ -1268,9 +1301,16 @@ class _ConsignmentCreateScreenState extends State<ConsignmentCreateScreen> {
         photoBase64: _photoBase64!,
         notes: _notesCtrl.text,
       );
+
+      final int remainMs = 750 - minWatch.elapsedMilliseconds;
+      if (remainMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: remainMs));
+      }
+      _processingTimer?.cancel();
       if (!mounted) return;
       Navigator.of(context).pop(res.consignment);
     } on ApiFailure catch (e) {
+      _processingTimer?.cancel();
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1281,6 +1321,7 @@ class _ConsignmentCreateScreenState extends State<ConsignmentCreateScreen> {
         ),
       );
     } catch (e) {
+      _processingTimer?.cancel();
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1296,97 +1337,118 @@ class _ConsignmentCreateScreenState extends State<ConsignmentCreateScreen> {
   @override
   Widget build(BuildContext context) {
     final data = _init;
-    return Scaffold(
-      backgroundColor: WahanaColors.bg,
-      body: SafeArea(
-        child: Column(
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        backgroundColor: WahanaColors.bg,
+        body: Stack(
           children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 14, 8),
-              child: Row(
+            SafeArea(
+              child: Column(
                 children: [
-                  GestureDetector(
-                    onTap: () {
-                      if (_step == 1) {
-                        setState(() => _step = 0);
-                      } else {
-                        Navigator.of(context).pop();
-                      }
-                    },
-                    child: const NeuBox(
-                      style: NeuStyle.raised,
-                      radius: 12,
-                      padding: EdgeInsets.all(9),
-                      child: Icon(Icons.arrow_back_ios_new_rounded,
-                          size: 16, color: WahanaColors.ink),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  // Header
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 14, 8),
+                    child: Row(
                       children: [
-                        Text(
-                          _step == 0
-                              ? 'Titip Konsinyasi • Pilih Outlet'
-                              : _selectedOutlet?.name ?? 'Pilih Item',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: WahanaColors.ink,
+                        GestureDetector(
+                          onTap: _submitting
+                              ? null
+                              : () {
+                                  if (_step == 1) {
+                                    setState(() => _step = 0);
+                                  } else {
+                                    Navigator.of(context).pop();
+                                  }
+                                },
+                          child: const NeuBox(
+                            style: NeuStyle.raised,
+                            radius: 12,
+                            padding: EdgeInsets.all(9),
+                            child: Icon(Icons.arrow_back_ios_new_rounded,
+                                size: 16, color: WahanaColors.ink),
                           ),
                         ),
-                        Text(
-                          _step == 0
-                              ? 'Langkah 1 dari 2'
-                              : 'Exp ${_humanDate(_expiredDate)} • Langkah 2 dari 2',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: _kTealPrimary,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _step == 0
+                                    ? 'Titip Konsinyasi • Pilih Outlet'
+                                    : _selectedOutlet?.name ?? 'Pilih Item',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: WahanaColors.ink,
+                                ),
+                              ),
+                              Text(
+                                _step == 0
+                                    ? 'Langkah 1 dari 2'
+                                    : 'Exp ${_humanDate(_expiredDate)} • Langkah 2 dari 2',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: _kTealPrimary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
+
+                  if (_loading)
+                    const Expanded(
+                      child: Center(
+                          child:
+                              CircularProgressIndicator(color: _kTealPrimary)),
+                    )
+                  else if (_error != null)
+                    Expanded(
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_error!,
+                                style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: WahanaColors.textSecondary)),
+                            const SizedBox(height: 10),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                  backgroundColor: _kTealPrimary,
+                                  foregroundColor: Colors.white),
+                              onPressed: () => _loadInit(),
+                              child: const Text('Coba Lagi'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (_step == 0)
+                    Expanded(child: _buildStepOutlet(data!))
+                  else
+                    Expanded(child: _buildStepProducts(data!)),
                 ],
               ),
             ),
-
-            if (_loading)
-              const Expanded(
-                child: Center(
-                    child: CircularProgressIndicator(color: _kTealPrimary)),
-              )
-            else if (_error != null)
-              Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!,
-                          style: const TextStyle(
-                              fontSize: 12.5,
-                              color: WahanaColors.textSecondary)),
-                      const SizedBox(height: 10),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: _kTealPrimary,
-                            foregroundColor: Colors.white),
-                        onPressed: () => _loadInit(),
-                        child: const Text('Coba Lagi'),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else if (_step == 0)
-              Expanded(child: _buildStepOutlet(data!))
-            else
-              Expanded(child: _buildStepProducts(data!)),
+            if (_submitting)
+              _buildConsignmentProcessingOverlay(
+                title: 'Menyimpan Konsinyasi',
+                stages: const [
+                  'Mengunggah foto bukti penitipan…',
+                  'Memotong saldo stok gudang sales…',
+                  'Menerbitkan dokumen konsinyasi (KN)…',
+                ],
+                stageIndex: _processingStage,
+                accentColor: _kTealPrimary,
+              ),
           ],
         ),
       ),
@@ -2021,7 +2083,10 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
   final TextEditingController _notesCtrl = TextEditingController();
 
   bool _loading = true;
+  bool _confirmDialogOpen = false;
   bool _submitting = false;
+  int _processingStage = 0;
+  Timer? _processingTimer;
   String? _error;
 
   ConsignmentSettleInitResponse? _data;
@@ -2036,6 +2101,7 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
 
   @override
   void dispose() {
+    _processingTimer?.cancel();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -2106,7 +2172,8 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
   }
 
   Future<void> _confirmAndSubmit() async {
-    if (_submitting || _data == null) return;
+    if (_submitting || _confirmDialogOpen || _data == null) return;
+    _confirmDialogOpen = true;
     final sold = _totalSoldQty;
     final ret = _totalReturnQty;
 
@@ -2141,12 +2208,38 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
         ],
       ),
     );
+    _confirmDialogOpen = false;
     if (ok != true || !mounted) return;
 
-    final token = await SessionManager.getToken();
-    if (!mounted || token == null) return;
+    // Kunci SECARA SINKRON sebelum async agar tidak bisa double-klik!
+    setState(() {
+      _submitting = true;
+      _processingStage = 0;
+    });
 
-    setState(() => _submitting = true);
+    final token = await SessionManager.getToken();
+    if (!mounted) return;
+    if (token == null) {
+      setState(() => _submitting = false);
+      return;
+    }
+
+    _processingTimer?.cancel();
+    _processingTimer = Timer.periodic(
+      const Duration(milliseconds: 420),
+      (t) {
+        if (!mounted || !_submitting) {
+          t.cancel();
+          return;
+        }
+        if (_processingStage < 2) {
+          setState(() => _processingStage++);
+        }
+      },
+    );
+
+    final Stopwatch minWatch = Stopwatch()..start();
+
     try {
       final soldItems = _data!.consignment.items
           .map((it) => {
@@ -2162,9 +2255,16 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
         programId: sold > 0 ? _selectedProgram?.id : null,
         notes: _notesCtrl.text,
       );
+
+      final int remainMs = 750 - minWatch.elapsedMilliseconds;
+      if (remainMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: remainMs));
+      }
+      _processingTimer?.cancel();
       if (!mounted) return;
       Navigator.of(context).pop(result);
     } on ApiFailure catch (e) {
+      _processingTimer?.cancel();
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2175,6 +2275,7 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
         ),
       );
     } catch (e) {
+      _processingTimer?.cancel();
       if (!mounted) return;
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2203,16 +2304,20 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
       btnLabel = 'Retur Semua (RK)';
     }
 
-    return Scaffold(
-      backgroundColor: WahanaColors.bg,
-      body: SafeArea(
-        child: Column(
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        backgroundColor: WahanaColors.bg,
+        body: Stack(
           children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 14, 8),
-              child: Row(
+            SafeArea(
+              child: Column(
                 children: [
+                  // Header
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 14, 8),
+                    child: Row(
+                      children: [
                   GestureDetector(
                     onTap: () => Navigator.of(context).pop(),
                     child: const NeuBox(
@@ -2652,6 +2757,28 @@ class _ConsignmentSettleScreenState extends State<ConsignmentSettleScreen> {
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+            if (_submitting)
+              _buildConsignmentProcessingOverlay(
+                title: sold > 0
+                    ? 'Memproses SO Konsinyasi'
+                    : 'Memproses Retur Konsinyasi',
+                stages: sold > 0
+                    ? const [
+                        'Memvalidasi item terjual & harga…',
+                        'Menerbitkan dokumen SO → GD → AR…',
+                        'Mengembalikan sisa retur (RK) ke gudang…',
+                      ]
+                    : const [
+                        'Memvalidasi sisa item konsinyasi…',
+                        'Menerbitkan dokumen retur (RK)…',
+                        'Mengembalikan stok ke gudang sales…',
+                      ],
+                stageIndex: _processingStage,
+                accentColor: sold > 0 ? _kTealPrimary : _kAmber,
+              ),
           ],
         ),
       ),
@@ -3233,4 +3360,84 @@ Future<void> _showConsignmentQtyDialog({
   if (result != null) {
     onChanged(result);
   }
+}
+
+Widget _buildConsignmentProcessingOverlay({
+  required String title,
+  required List<String> stages,
+  required int stageIndex,
+  required Color accentColor,
+}) {
+  return AbsorbPointer(
+    absorbing: true,
+    child: Container(
+      color: const Color(0x99171923),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 28.0),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 26.0),
+        decoration: BoxDecoration(
+          color: WahanaColors.bg,
+          borderRadius: BorderRadius.circular(26.0),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NeuBox(
+              style: NeuStyle.inset,
+              radius: 34.0,
+              width: 68.0,
+              height: 68.0,
+              margin: EdgeInsets.zero,
+              alignment: Alignment.center,
+              child: SizedBox(
+                height: 20.0,
+                child: DotsLoadingView(color: accentColor),
+              ),
+            ),
+            const SizedBox(height: 16.0),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 16.0,
+                fontWeight: FontWeight.w700,
+                color: WahanaColors.ink,
+              ),
+            ),
+            const SizedBox(height: 6.0),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: Text(
+                stages[stageIndex.clamp(0, stages.length - 1)],
+                key: ValueKey<int>(stageIndex),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12.2,
+                  color: WahanaColors.textSecondary,
+                ),
+              ),
+            ),
+            const SizedBox(height: 16.0),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List<Widget>.generate(stages.length, (idx) {
+                final bool done = idx <= stageIndex;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  margin: const EdgeInsets.symmetric(horizontal: 4.0),
+                  width: done ? 22.0 : 8.0,
+                  height: 6.0,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(3.0),
+                    color: done ? accentColor : const Color(0xFFCDD4E4),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
