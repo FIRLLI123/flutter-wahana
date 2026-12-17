@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../config/app_version.dart';
 import '../models/consignment_models.dart';
 import '../models/dashboard_summary.dart';
 import '../models/mobile_menu.dart';
@@ -13,7 +14,9 @@ import '../models/receivable_models.dart';
 import '../models/stock_balance_models.dart';
 import '../models/stock_movement_models.dart';
 import '../models/stock_mutation_models.dart';
+import '../services/app_update_service.dart';
 import '../services/device_info_service.dart';
+import '../widgets/force_update_dialog.dart';
 import '../models/visit_models.dart';
 import 'session_manager.dart';
 
@@ -45,11 +48,17 @@ class ApiFailure implements Exception {
   final String message;
   final String field;
   final bool unauthorized;
+  final bool canForceLogin;
+  final String activeDevice;
+  final String activeSince;
 
   const ApiFailure({
     required this.message,
     this.field = 'password',
     this.unauthorized = false,
+    this.canForceLogin = false,
+    this.activeDevice = '',
+    this.activeSince = '',
   });
 
   @override
@@ -112,6 +121,7 @@ class ApiClient {
         HttpHeaders.contentTypeHeader,
         'application/json; charset=UTF-8',
       );
+      req.headers.set('X-App-Build', AppVersion.buildNumber.toString());
       if (token != null && token.trim().isNotEmpty) {
         req.headers.set(
           HttpHeaders.authorizationHeader,
@@ -144,6 +154,19 @@ class ApiClient {
       );
       _logDebug('└── Body: ${_maskSensitiveJson(responseBody)}');
 
+      if (res.statusCode == 426) {
+        try {
+          final parsed = jsonDecode(responseBody) as Map<String, dynamic>;
+          final data = parsed['data'];
+          if (data is Map<String, dynamic>) {
+            final release = AppReleaseInfo.fromJson(data);
+            if (release.versionCode > 0 && release.downloadUrl.isNotEmpty) {
+              ForceUpdateDialog.showFromGlobalInterceptor(release);
+            }
+          }
+        } catch (_) {}
+      }
+
       return (statusCode: res.statusCode, body: responseBody);
     } catch (e) {
       sw.stop();
@@ -159,6 +182,7 @@ class ApiClient {
   static Future<LoginSuccessResult> login({
     required String email,
     required String password,
+    bool forceLogin = false,
   }) async {
     try {
       final device = await DeviceInfoService.getIdentity();
@@ -168,6 +192,7 @@ class ApiClient {
         jsonBody: jsonEncode({
           'email': email,
           'password': password,
+          'force_login': forceLogin,
           'device_name': device.deviceName.isNotEmpty
               ? device.deviceName
               : _deviceLabel(),
@@ -200,6 +225,10 @@ class ApiClient {
         message: (jsonMap['message'] ?? 'Login gagal (HTTP ${res.statusCode}).')
             .toString(),
         field: (jsonMap['field'] ?? 'password').toString(),
+        canForceLogin:
+            res.statusCode == 423 && jsonMap['can_force_login'] == true,
+        activeDevice: (jsonMap['active_device'] ?? '').toString(),
+        activeSince: (jsonMap['active_since'] ?? '').toString(),
       );
     } on ApiFailure {
       rethrow;

@@ -12,6 +12,7 @@ import '../models/order_flow_models.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dashboard_home_components.dart';
 import '../widgets/dots_loading_view.dart';
+import '../widgets/force_update_dialog.dart';
 import '../widgets/glass_tab_bar.dart';
 import '../widgets/gradient_tile_menu_icon.dart';
 import '../widgets/neu_box.dart';
@@ -655,6 +656,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       setState(() => _appResumed = resumed);
       if (resumed) {
         unawaited(_refreshFromServer(silent: true));
+        unawaited(
+          ForceUpdateDialog.showIfNeeded(
+            context,
+            respectOptionalDismiss: true,
+          ),
+        );
       }
     }
   }

@@ -13,7 +13,7 @@
 class AppVersion {
   AppVersion._();
 
-  static const String version = '1.0.0';
+  static const String version = '1.0.1';
   static const int buildNumber = 1;
   static const String env = 'staging'; // ubah ke 'prod' saat rilis produksi
 

@@ -17,6 +17,7 @@ import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -146,6 +147,63 @@ class MainActivity : FlutterActivity() {
                                 "app_build" to appBuild
                             )
                         )
+                    }
+                    "getApkCacheDir" -> {
+                        val dir = File(cacheDir, "apk_updates")
+                        if (!dir.exists()) {
+                            dir.mkdirs()
+                        }
+                        result.success(dir.absolutePath)
+                    }
+                    "canRequestPackageInstalls" -> {
+                        val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            packageManager.canRequestPackageInstalls()
+                        } else {
+                            true
+                        }
+                        result.success(allowed)
+                    }
+                    "openInstallUnknownAppsSettings" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(intent)
+                            }
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("SETTINGS_ERROR", e.message, null)
+                        }
+                    }
+                    "installApk" -> {
+                        val path = (call.argument<String>("path") ?: "").trim()
+                        if (path.isEmpty()) {
+                            result.error("INVALID_PATH", "Path file APK kosong.", null)
+                            return@setMethodCallHandler
+                        }
+                        val apkFile = File(path)
+                        if (!apkFile.exists()) {
+                            result.error("FILE_NOT_FOUND", "File APK tidak ditemukan.", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val apkUri = FileProvider.getUriForFile(
+                                this,
+                                "$packageName.fileprovider",
+                                apkFile
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(installIntent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("INSTALL_ERROR", e.message ?: "Gagal membuka installer APK.", null)
+                        }
                     }
                     else -> result.notImplemented()
                 }

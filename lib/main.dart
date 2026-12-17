@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'screens/splash_screen.dart';
+import 'services/app_update_service.dart';
 import 'theme/wahana_colors.dart';
 
 Future<void> main() async {
@@ -32,6 +33,7 @@ class WahanaPosApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: AppUpdateService.navigatorKey,
       title: WahanaStrings.appName,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

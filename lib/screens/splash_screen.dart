@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/session_manager.dart';
 import '../config/app_version.dart';
 import '../theme/wahana_colors.dart';
+import '../widgets/force_update_dialog.dart';
 import 'dashboard_screen.dart';
 import 'login_screen.dart';
 
@@ -64,6 +65,10 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _navigateToNextScreen() async {
     if (_navigated || !mounted) return;
     _navigated = true;
+
+    // Cek Force Update APK sebelum masuk Login / Dashboard
+    final bool canProceed = await ForceUpdateDialog.showIfNeeded(context);
+    if (!mounted || !canProceed) return;
 
     final bool loggedIn = await SessionManager.isLoggedIn();
     if (!mounted) return;

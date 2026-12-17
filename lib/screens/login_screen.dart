@@ -185,7 +185,7 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
-  Future<void> _attemptLogin() async {
+  Future<void> _attemptLogin({bool forceLogin = false}) async {
     if (_isSubmitting) return;
 
     final String email = _emailController.text.trim();
@@ -219,6 +219,7 @@ class _LoginScreenState extends State<LoginScreen>
       final result = await ApiClient.login(
         email: email,
         password: password,
+        forceLogin: forceLogin,
       );
       if (!mounted) return;
 
@@ -254,6 +255,17 @@ class _LoginScreenState extends State<LoginScreen>
     } on ApiFailure catch (err) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
+      if (err.canForceLogin && !forceLogin) {
+        final bool confirmed = await _showForceLoginDialog(
+          activeDevice: err.activeDevice,
+          activeSince: err.activeSince,
+          fallbackMessage: err.message,
+        );
+        if (confirmed && mounted) {
+          await _attemptLogin(forceLogin: true);
+        }
+        return;
+      }
       _triggerError(
         message: err.message,
         isEmailField: err.field.toLowerCase() == 'email',
@@ -266,6 +278,125 @@ class _LoginScreenState extends State<LoginScreen>
         isEmailField: true,
       );
     }
+  }
+
+  Future<bool> _showForceLoginDialog({
+    required String activeDevice,
+    required String activeSince,
+    required String fallbackMessage,
+  }) async {
+    final String deviceLabel =
+        activeDevice.trim().isNotEmpty ? activeDevice.trim() : 'perangkat lain';
+    final String sincePart =
+        activeSince.trim().isNotEmpty ? ' (${activeSince.trim()})' : '';
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          title: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF1F4),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFECDD6)),
+                ),
+                child: const Icon(
+                  Icons.devices_other_rounded,
+                  color: Color(0xFF9E193E),
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Akun Aktif di Perangkat Lain',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: activeDevice.trim().isNotEmpty
+              ? Text.rich(
+                  TextSpan(
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      height: 1.45,
+                      color: Color(0xFF475569),
+                    ),
+                    children: [
+                      const TextSpan(text: 'Akun ini sedang login di '),
+                      TextSpan(
+                        text: deviceLabel,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      if (sincePart.isNotEmpty) TextSpan(text: sincePart),
+                      const TextSpan(
+                        text:
+                            '. Keluarkan perangkat lama untuk masuk di perangkat ini?',
+                      ),
+                    ],
+                  ),
+                )
+              : Text(
+                  fallbackMessage,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: Color(0xFF475569),
+                  ),
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFF475569),
+              ),
+              child: const Text(
+                'Batal',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF9E193E),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              ),
+              child: const Text(
+                'Keluarkan & Masuk',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    return confirmed == true;
   }
 
   @override
