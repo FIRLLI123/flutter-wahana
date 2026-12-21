@@ -233,8 +233,8 @@ class _SalesStockRequestScreenState extends State<SalesStockRequestScreen> {
         ),
         content: Text(
           isResubmit
-              ? 'Ajukan ulang ${_editingRejectedRecord!.docNumber} dengan $_totalSelectedItems item ($_totalSelectedQty pcs) ke SPV (${_catalog?.supervisorName ?? '-'})?'
-              : 'Kirim pengajuan stok sebanyak $_totalSelectedItems item ($_totalSelectedQty pcs) untuk disetujui SPV (${_catalog?.supervisorName ?? '-'})?',
+              ? 'Ajukan ulang ${_editingRejectedRecord!.docNumber} dengan $_totalSelectedItems item ($_totalSelectedQty pcs) langsung ke Admin Gudang?'
+              : 'Kirim pengajuan stok sebanyak $_totalSelectedItems item ($_totalSelectedQty pcs) langsung ke Admin Gudang?',
           style: const TextStyle(fontSize: 13.0),
         ),
         actions: [
@@ -737,7 +737,7 @@ class _SalesStockRequestScreenState extends State<SalesStockRequestScreen> {
                       maxLines: 2,
                       style: const TextStyle(fontSize: 12.5),
                       decoration: const InputDecoration(
-                        labelText: 'Catatan untuk SPV (Opsional)',
+                        labelText: 'Catatan untuk Admin Gudang (Opsional)',
                         hintText: 'Contoh: Stok untuk kunjungan pasar besok',
                         border: InputBorder.none,
                       ),
@@ -949,7 +949,7 @@ class _SalesStockRequestScreenState extends State<SalesStockRequestScreen> {
                       child: DotsLoadingView(color: Colors.white),
                     )
                   : Text(
-                      isResubmit ? 'Ajukan Ulang' : 'Kirim ke SPV',
+                      isResubmit ? 'Ajukan Ulang' : 'Kirim ke Admin',
                       style: const TextStyle(
                         fontSize: 13.0,
                         fontWeight: FontWeight.w800,
@@ -1112,7 +1112,8 @@ class _SalesStockRequestScreenState extends State<SalesStockRequestScreen> {
             ),
           ],
 
-          if (rec.status == 'APPROVED_SPV' || rec.status == 'SENT') ...[
+          if ((rec.status == 'APPROVED_SPV' || rec.status == 'SENT') &&
+              (rec.spvActionByName != null && rec.spvActionByName!.trim().isNotEmpty)) ...[
             const SizedBox(height: 8.0),
             Text(
               'ACC SPV: ${rec.spvActionByName ?? rec.supervisorName}'

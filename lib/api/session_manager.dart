@@ -170,6 +170,20 @@ class SavedPrinterConfig {
   bool get isConfigured => macAddress.trim().isNotEmpty;
 }
 
+class SavedLoginCredentials {
+  final String email;
+  final String password;
+  final bool rememberMe;
+
+  const SavedLoginCredentials({
+    required this.email,
+    required this.password,
+    required this.rememberMe,
+  });
+
+  bool get hasCredentials => email.trim().isNotEmpty;
+}
+
 class SessionManager {
   SessionManager._();
 
@@ -327,9 +341,66 @@ class SessionManager {
     });
   }
 
+  static Future<SavedLoginCredentials> getSavedCredentials() async {
+    final all = await _readAll();
+    final dynamic rawFlag = all['remember_me'];
+    final bool remember = rawFlag == null
+        ? true
+        : (rawFlag == true || rawFlag.toString() == 'true' || rawFlag == 1);
+    final String email = (all['remember_email'] ?? '').toString().trim();
+    String password = '';
+    final String encPass = (all['remember_pass_b64'] ?? '').toString().trim();
+    if (encPass.isNotEmpty) {
+      try {
+        password = utf8.decode(base64Decode(encPass));
+      } catch (_) {
+        password = '';
+      }
+    }
+    return SavedLoginCredentials(
+      email: email,
+      password: password,
+      rememberMe: remember,
+    );
+  }
+
+  static Future<void> saveCredentials({
+    required String email,
+    required String password,
+    required bool rememberMe,
+  }) async {
+    if (!rememberMe) {
+      await _writeAll({
+        'remember_me': false,
+        'remember_email': '',
+        'remember_pass_b64': '',
+      });
+      return;
+    }
+    await _writeAll({
+      'remember_me': true,
+      'remember_email': email.trim(),
+      'remember_pass_b64': base64Encode(utf8.encode(password)),
+    });
+  }
+
+  static Future<void> updateSavedPasswordIfRemembered(
+    String newPassword,
+  ) async {
+    final saved = await getSavedCredentials();
+    if (saved.rememberMe && saved.email.isNotEmpty) {
+      await saveCredentials(
+        email: saved.email,
+        password: newPassword,
+        rememberMe: true,
+      );
+    }
+  }
+
   static Future<void> clearSession() async {
-    // Pertahankan konfigurasi printer Bluetooth perangkat meskipun user ganti sesi login
+    // Pertahankan konfigurasi printer Bluetooth & kredensial "Ingat saya" meskipun user logout / sesi habis
     final savedPrinter = await getSavedPrinter();
+    final savedCreds = await getSavedCredentials();
     _memoryFallback.clear();
     try {
       await _channel.invokeMethod<void>('clear');
@@ -339,6 +410,19 @@ class SessionManager {
 
     if (savedPrinter.isConfigured || savedPrinter.paperWidthMm != 58) {
       await savePrinter(savedPrinter);
+    }
+    if (savedCreds.rememberMe && savedCreds.hasCredentials) {
+      await saveCredentials(
+        email: savedCreds.email,
+        password: savedCreds.password,
+        rememberMe: true,
+      );
+    } else if (!savedCreds.rememberMe) {
+      await saveCredentials(
+        email: '',
+        password: '',
+        rememberMe: false,
+      );
     }
   }
 }

@@ -7,9 +7,14 @@ import '../models/order_flow_models.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dots_loading_view.dart';
 import '../widgets/neu_box.dart';
+import '../widgets/outlet_combined_receipt_sheet.dart';
 import 'deposit_receipt_preview_screen.dart';
 import 'login_screen.dart';
 
+/// Layar Order Deposit Gabungan (LA & FINPAY):
+/// - Sales cukup mengisi nominal LA dan/atau FINPAY di 1 layar yang bersih.
+/// - Jika keduanya diisi, backend otomatis menerbitkan 2 dokumen terpisah (DLA & DFP)
+///   + 2 AR terpisah dalam 1 kali simpan, lalu langsung tampil struk siap Print / Share.
 class CreateDepositScreen extends StatefulWidget {
   final CustomerDetailInfo customer;
   final ActiveCheckinInfo checkin;
@@ -25,7 +30,8 @@ class CreateDepositScreen extends StatefulWidget {
 }
 
 class _CreateDepositScreenState extends State<CreateDepositScreen> {
-  final TextEditingController _amountCtrl = TextEditingController();
+  final TextEditingController _laCtrl = TextEditingController();
+  final TextEditingController _finpayCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
 
   bool _loading = true;
@@ -33,8 +39,10 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
   String? _errorMsg;
   DepositInitData? _initData;
 
-  String? _selectedDepositType; // 'LA' | 'FINPAY' (WAJIB dipilih dulu)
-  int _amountValue = 0;
+  int _laAmount = 0;
+  int _finpayAmount = 0;
+
+  static const List<int> _quickAmounts = [100000, 250000, 500000, 1000000];
 
   @override
   void initState() {
@@ -44,7 +52,8 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
 
   @override
   void dispose() {
-    _amountCtrl.dispose();
+    _laCtrl.dispose();
+    _finpayCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -116,27 +125,42 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
     return 'Rp ${formatted.isEmpty ? '0' : formatted}';
   }
 
-  void _setAmountValue(int val) {
+  static String _shortChipLabel(int val) {
+    if (val >= 1000000) return '${val ~/ 1000000}jt';
+    return '${val ~/ 1000}rb';
+  }
+
+  void _setFieldAmount({required bool isLa, required int val}) {
     final safeVal = val < 0 ? 0 : val;
     final formatted = _formatNumberDots(safeVal);
+    final ctrl = isLa ? _laCtrl : _finpayCtrl;
     setState(() {
-      _amountValue = safeVal;
+      if (isLa) {
+        _laAmount = safeVal;
+      } else {
+        _finpayAmount = safeVal;
+      }
     });
-    _amountCtrl.value = TextEditingValue(
+    ctrl.value = TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
     );
   }
 
-  void _onAmountChanged(String raw) {
+  void _onFieldChanged({required bool isLa, required String raw}) {
     final digitsOnly = raw.replaceAll(RegExp(r'[^0-9]'), '');
     final parsed = int.tryParse(digitsOnly) ?? 0;
     final formatted = _formatNumberDots(parsed);
+    final ctrl = isLa ? _laCtrl : _finpayCtrl;
     setState(() {
-      _amountValue = parsed;
+      if (isLa) {
+        _laAmount = parsed;
+      } else {
+        _finpayAmount = parsed;
+      }
     });
     if (raw != formatted) {
-      _amountCtrl.value = TextEditingValue(
+      ctrl.value = TextEditingValue(
         text: formatted,
         selection: TextSelection.collapsed(offset: formatted.length),
       );
@@ -160,164 +184,90 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14.0),
           ),
-          duration: const Duration(milliseconds: 2400),
+          duration: const Duration(seconds: 3),
         ),
       );
   }
 
-  Future<void> _handleSubmit() async {
-    final init = _initData;
-    if (init == null || _submitting) return;
+  int get _docCount => (_laAmount > 0 ? 1 : 0) + (_finpayAmount > 0 ? 1 : 0);
+  int get _totalAmount => _laAmount + _finpayAmount;
+  bool get _isCutoffClosed => _initData != null && !_initData!.cutoff.isOpen;
+  bool _submitLock = false;
 
-    if (!init.cutoff.isOpen) {
-      _showToast('Jam order ditutup: ${init.cutoff.reason}');
+  Future<void> _submit() async {
+    if (_submitting || _submitLock) return;
+    if (_isCutoffClosed) {
+      _showToast(_initData!.cutoff.reason ?? 'Jam order cluster sudah ditutup.');
+      return;
+    }
+    if (_laAmount <= 0 && _finpayAmount <= 0) {
+      _showToast('Isi minimal satu nominal Deposit (LA atau FINPAY).');
+      return;
+    }
+    if (_laAmount > 0 && _laAmount < 1000) {
+      _showToast('Nominal Deposit LA minimal Rp 1.000.');
+      return;
+    }
+    if (_finpayAmount > 0 && _finpayAmount < 1000) {
+      _showToast('Nominal Deposit FINPAY minimal Rp 1.000.');
       return;
     }
 
-    if (_selectedDepositType == null) {
-      _showToast('Pilih tipe Deposit (LA atau FINPAY) terlebih dahulu!');
-      return;
-    }
+    _submitLock = true;
+    HapticFeedback.mediumImpact();
+    FocusScope.of(context).unfocus();
+    setState(() => _submitting = true);
 
-    if (_amountValue < 1000) {
-      _showToast('Masukkan nominal deposit minimal Rp 1.000.');
-      return;
-    }
-
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) {
-        final bool isFinpay = _selectedDepositType == 'FINPAY';
-        final Color accent =
-            isFinpay ? const Color(0xFF7C3AED) : const Color(0xFF0284C7);
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20.0),
-          ),
-          title: Text(
-            'Konfirmasi Order Deposit $_selectedDepositType',
-            style: const TextStyle(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w700,
-              color: WahanaColors.ink,
-            ),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Outlet: ${init.customerName} (${init.customerCode})',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: WahanaColors.ink,
-                ),
-              ),
-              if (init.nomorRs != null && init.nomorRs!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3.0),
-                  child: Text(
-                    'Nomor RS: ${init.nomorRs}',
-                    style: const TextStyle(
-                      fontSize: 12.0,
-                      color: WahanaColors.textSecondary,
-                    ),
-                  ),
-                ),
-              if (init.digiposId != null && init.digiposId!.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 3.0),
-                  child: Text(
-                    'ID Digipos: ${init.digiposId}',
-                    style: const TextStyle(
-                      fontSize: 12.0,
-                      color: WahanaColors.textSecondary,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 12.0),
-              Container(
-                padding: const EdgeInsets.all(12.0),
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12.0),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      'Nilai Deposit $_selectedDepositType',
-                      style: const TextStyle(
-                        fontSize: 11.0,
-                        color: WahanaColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 4.0),
-                    Text(
-                      _formatRupiah(_amountValue),
-                      style: TextStyle(
-                        fontSize: 18.0,
-                        fontWeight: FontWeight.w800,
-                        color: accent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Batal'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: accent,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12.0),
-                ),
-              ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Ya, Proses Deposit'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmed != true || !mounted) return;
-
+    final sw = Stopwatch()..start();
     final token = await SessionManager.getToken();
-    if (!mounted || token == null) {
+    if (!mounted) {
+      _submitLock = false;
+      return;
+    }
+    if (token == null) {
+      _submitLock = false;
+      setState(() => _submitting = false);
       _navigateToLogin();
       return;
     }
 
-    setState(() => _submitting = true);
-    HapticFeedback.mediumImpact();
-
     try {
-      final res = await ApiClient.submitDeposit(
+      final result = await ApiClient.submitDeposit(
         token: token,
         customerId: widget.customer.id,
-        depositType: _selectedDepositType!,
-        amount: _amountValue,
+        laAmount: _laAmount,
+        finpayAmount: _finpayAmount,
         checkinId: widget.checkin.id,
         notes: _notesCtrl.text.trim(),
       );
-
+      // Beri jeda loading minimal 850ms agar transisi terasa smooth seperti SO Fisik
+      final remainingMs = 850 - sw.elapsedMilliseconds;
+      if (remainingMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: remainingMs));
+      }
       if (!mounted) return;
       setState(() => _submitting = false);
 
-      await Navigator.of(context).pushReplacement<bool, bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => DepositReceiptPreviewScreen(receipt: res),
-        ),
-      );
+      if (result.createdDeposits.length > 1 && result.combinedReceipt != null) {
+        _showToast(
+          '2 Dokumen Deposit (LA & FINPAY) berhasil diterbitkan!',
+          isError: false,
+        );
+        await OutletCombinedReceiptSheet.show(
+          context,
+          receipt: result.combinedReceipt!,
+        );
+        if (mounted) Navigator.of(context).pop(true);
+      } else {
+        await Navigator.of(context).pushReplacement(
+          MaterialPageRoute<bool>(
+            builder: (_) => DepositReceiptPreviewScreen(receipt: result),
+          ),
+        );
+      }
     } on ApiFailure catch (err) {
       if (!mounted) return;
+      _submitLock = false;
       setState(() => _submitting = false);
       if (err.unauthorized) {
         await SessionManager.clearSession();
@@ -328,6 +278,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
       _showToast(err.message);
     } catch (e) {
       if (!mounted) return;
+      _submitLock = false;
       setState(() => _submitting = false);
       _showToast('Gagal menyimpan deposit: $e');
     }
@@ -335,590 +286,572 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final init = _initData;
-    final bool isOpen = init?.cutoff.isOpen ?? true;
-    final bool hasType = _selectedDepositType != null;
-    final bool isFinpay = _selectedDepositType == 'FINPAY';
-    final Color activeAccent = hasType
-        ? (isFinpay ? const Color(0xFF7C3AED) : const Color(0xFF0284C7))
-        : WahanaColors.maroon;
+    final cust = widget.customer;
+    final String buttonLabel = _submitting
+        ? 'Menyimpan...'
+        : (_docCount == 2
+              ? 'Simpan 2 Deposit (LA & FINPAY)'
+              : (_laAmount > 0
+                    ? 'Simpan Deposit LA'
+                    : (_finpayAmount > 0
+                          ? 'Simpan Deposit FINPAY'
+                          : 'Simpan Deposit')));
 
-    final bool canSubmit =
-        !_loading && !_submitting && isOpen && hasType && _amountValue >= 1000;
-
-    return Scaffold(
-      backgroundColor: WahanaColors.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Top App Bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10.0, 8.0, 12.0, 6.0),
-              child: Row(
-                children: [
-                  NeuBox(
-                    style: NeuStyle.raised,
-                    radius: 16.0,
-                    width: 46.0,
-                    height: 46.0,
-                    interactive: true,
-                    alignment: Alignment.center,
-                    onTap: () => Navigator.of(context).pop(false),
-                    child: const Icon(
-                      Icons.arrow_back_rounded,
-                      size: 20.0,
-                      color: WahanaColors.ink,
-                    ),
-                  ),
-                  const SizedBox(width: 10.0),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Order Deposit',
-                          style: TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w700,
-                            color: WahanaColors.ink,
-                          ),
-                        ),
-                        Text(
-                          widget.customer.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: WahanaColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+    return PopScope(
+      canPop: !_submitting,
+      child: Stack(
+        children: [
+          Scaffold(
+            backgroundColor: WahanaColors.bg,
+        appBar: AppBar(
+          backgroundColor: WahanaColors.bg,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+            icon: const Icon(
+              Icons.arrow_back_ios_new_rounded,
+              size: 19,
+              color: WahanaColors.ink,
             ),
-
-            // Body
-            Expanded(
-              child: _loading
-                  ? const Center(
-                      child: DotsLoadingView(color: WahanaColors.maroon),
-                    )
-                  : _errorMsg != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24.0),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _errorMsg!,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontSize: 13.0,
-                                    color: WahanaColors.ink,
-                                  ),
-                                ),
-                                const SizedBox(height: 12.0),
-                                ElevatedButton(
-                                  onPressed: _loadInit,
-                                  child: const Text('Coba Lagi'),
-                                ),
-                              ],
+          ),
+          title: const Text(
+            'Order Deposit',
+            style: TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.w800,
+              color: WahanaColors.ink,
+            ),
+          ),
+        ),
+        body: _loading
+            ? const Center(child: DotsLoadingView(color: WahanaColors.maroon))
+            : _errorMsg != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24.0),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _errorMsg!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: WahanaColors.textSecondary,
                             ),
                           ),
-                        )
-                      : SingleChildScrollView(
-                          padding:
-                              const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 24.0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Banner Cutoff jika tutup
-                              if (!isOpen) ...[
-                                Container(
-                                  padding: const EdgeInsets.all(14.0),
-                                  margin: const EdgeInsets.only(bottom: 14.0),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFFF1F2),
-                                    borderRadius: BorderRadius.circular(16.0),
-                                    border: Border.all(
-                                      color: const Color(0xFFFECDD3),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.lock_clock_rounded,
-                                        color: WahanaColors.maroon,
-                                      ),
-                                      const SizedBox(width: 10.0),
-                                      Expanded(
-                                        child: Text(
-                                          'Jam Close Order Aktif: ${init!.cutoff.reason}',
-                                          style: const TextStyle(
-                                            fontSize: 12.0,
-                                            fontWeight: FontWeight.w600,
-                                            color: WahanaColors.maroon,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-
-                              // 1. Kartu Info Outlet / RS / Digipos
-                              NeuBox(
-                                style: NeuStyle.raised,
-                                radius: 18.0,
-                                padding: const EdgeInsets.all(15.0),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Container(
-                                          width: 38.0,
-                                          height: 38.0,
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFE0F2FE),
-                                            borderRadius:
-                                                BorderRadius.circular(12.0),
-                                          ),
-                                          child: const Icon(
-                                            Icons.storefront_rounded,
-                                            color: Color(0xFF0284C7),
-                                            size: 20.0,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 10.0),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                init!.customerName,
-                                                style: const TextStyle(
-                                                  fontSize: 14.0,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: WahanaColors.ink,
-                                                ),
-                                              ),
-                                              Text(
-                                                'Kode: ${init.customerCode}',
-                                                style: const TextStyle(
-                                                  fontSize: 11.0,
-                                                  color: WahanaColors
-                                                      .textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10.0),
-                                    Wrap(
-                                      spacing: 8.0,
-                                      runSpacing: 6.0,
-                                      children: [
-                                        _chipBadge(
-                                          'No. RS: ${init.nomorRs ?? '-'}',
-                                          const Color(0xFF0369A1),
-                                        ),
-                                        _chipBadge(
-                                          'Digipos: ${init.digiposId ?? '-'}',
-                                          const Color(0xFF6D28D9),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-
-                              const SizedBox(height: 18.0),
-
-                              // 2. Step 1: Pilih Tipe Deposit (WAJIB)
-                              const Text(
-                                '1. Pilih Tipe Deposit (Wajib)',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: WahanaColors.ink,
-                                ),
-                              ),
-                              const SizedBox(height: 8.0),
-                              Row(
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            onPressed: _loadInit,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: WahanaColors.maroon,
+                              foregroundColor: Colors.white,
+                            ),
+                            child: const Text('Coba Lagi'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : Column(
+                    children: [
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                          children: [
+                            // 1. Kartu Info Outlet Ringkas
+                            NeuBox(
+                              style: NeuStyle.raised,
+                              radius: 18,
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
                                 children: [
-                                  Expanded(
-                                    child: _buildTypeCard(
-                                      typeKey: 'LA',
-                                      title: 'Deposit LA',
-                                      subtitle: 'LinkAja • DLA',
-                                      icon: Icons.account_balance_wallet_rounded,
-                                      accent: const Color(0xFF0284C7),
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFDE7ED),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: const Icon(
+                                      Icons.storefront_rounded,
+                                      color: WahanaColors.maroon,
+                                      size: 21,
                                     ),
                                   ),
-                                  const SizedBox(width: 12.0),
+                                  const SizedBox(width: 12),
                                   Expanded(
-                                    child: _buildTypeCard(
-                                      typeKey: 'FINPAY',
-                                      title: 'Deposit FINPAY',
-                                      subtitle: 'Finpay • DFP',
-                                      icon: Icons.payments_rounded,
-                                      accent: const Color(0xFF7C3AED),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cust.name,
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                            color: WahanaColors.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${cust.code} • RS: ${cust.nomorRs} • Digipos: ${cust.digiposId}',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: WahanaColors.textSecondary,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
                               ),
+                            ),
 
-                              const SizedBox(height: 20.0),
-
-                              // 3. Step 2: Input Nominal Rupiah (Aktif setelah pilih LA/FINPAY)
-                              AnimatedOpacity(
-                                duration: const Duration(milliseconds: 220),
-                                opacity: hasType ? 1.0 : 0.45,
-                                child: IgnorePointer(
-                                  ignoring: !hasType || !isOpen,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          const Text(
-                                            '2. Masukkan Nominal Deposit',
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: WahanaColors.ink,
-                                            ),
-                                          ),
-                                          if (_amountValue > 0)
-                                            GestureDetector(
-                                              onTap: () => _setAmountValue(0),
-                                              child: const Text(
-                                                'Reset',
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: WahanaColors.maroon,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8.0),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14.0,
-                                          vertical: 6.0,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(16.0),
-                                          border: Border.all(
-                                            color: hasType
-                                                ? activeAccent.withOpacity(0.5)
-                                                : const Color(0xFFCBD5E1),
-                                            width: 1.5,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Text(
-                                              'Rp',
-                                              style: TextStyle(
-                                                fontSize: 20.0,
-                                                fontWeight: FontWeight.w800,
-                                                color: activeAccent,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10.0),
-                                            Expanded(
-                                              child: TextField(
-                                                controller: _amountCtrl,
-                                                keyboardType:
-                                                    TextInputType.number,
-                                                inputFormatters: [
-                                                  FilteringTextInputFormatter
-                                                      .digitsOnly,
-                                                ],
-                                                onChanged: _onAmountChanged,
-                                                style: const TextStyle(
-                                                  fontSize: 22.0,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: WahanaColors.ink,
-                                                ),
-                                                decoration: const InputDecoration(
-                                                  hintText: '0',
-                                                  border: InputBorder.none,
-                                                  hintStyle: TextStyle(
-                                                    color: Color(0xFFCBD5E1),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(height: 10.0),
-
-                                      // Quick Nominal Chips
-                                      Wrap(
-                                        spacing: 8.0,
-                                        runSpacing: 8.0,
-                                        children: [
-                                          _quickAmountChip(
-                                            '+100 rb',
-                                            100000,
-                                            activeAccent,
-                                          ),
-                                          _quickAmountChip(
-                                            '+250 rb',
-                                            250000,
-                                            activeAccent,
-                                          ),
-                                          _quickAmountChip(
-                                            '+500 rb',
-                                            500000,
-                                            activeAccent,
-                                          ),
-                                          _quickAmountChip(
-                                            '+1 jt',
-                                            1000000,
-                                            activeAccent,
-                                          ),
-                                        ],
-                                      ),
-
-                                      const SizedBox(height: 18.0),
-                                      const Text(
-                                        'Catatan (Opsional)',
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: WahanaColors.ink,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 6.0),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12.0,
-                                          vertical: 4.0,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white,
-                                          borderRadius:
-                                              BorderRadius.circular(14.0),
-                                          border: Border.all(
-                                            color: const Color(0xFFE2E8F0),
-                                          ),
-                                        ),
-                                        child: TextField(
-                                          controller: _notesCtrl,
-                                          maxLines: 2,
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            color: WahanaColors.ink,
-                                          ),
-                                          decoration: const InputDecoration(
-                                            hintText:
-                                                'Tambahkan keterangan deposit jika perlu...',
-                                            border: InputBorder.none,
-                                            hintStyle: TextStyle(
-                                              fontSize: 12.0,
-                                              color: Color(0xFF94A3B8),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                            if (_isCutoffClosed) ...[
+                              const SizedBox(height: 12),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFEF2F2),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: const Color(0xFFFECACA),
                                   ),
+                                ),
+                                child: Text(
+                                  _initData!.cutoff.reason ??
+                                      'Jam order cluster telah ditutup.',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF991B1B),
+                                  ),
+                                ),
+                              ),
+                            ],
+
+                            const SizedBox(height: 12),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 4),
+                              child: Text(
+                                'Isi salah satu atau keduanya. Jika keduanya diisi, otomatis jadi 2 dokumen terpisah (LA & FINPAY).',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: WahanaColors.textSecondary,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+
+                            // 2. Kartu Input Deposit LA (Biru)
+                            _buildDepositInputCard(
+                              isLa: true,
+                              title: 'Deposit LA',
+                              subtitle: 'Saldo LinkAja / RS',
+                              accent: const Color(0xFF0284C7),
+                              softBg: const Color(0xFFF0F9FF),
+                              softBorder: const Color(0xFFBAE6FD),
+                              controller: _laCtrl,
+                              currentAmount: _laAmount,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            // 3. Kartu Input Deposit FINPAY (Ungu)
+                            _buildDepositInputCard(
+                              isLa: false,
+                              title: 'Deposit FINPAY',
+                              subtitle: 'Saldo Finpay Outlet',
+                              accent: const Color(0xFF7C3AED),
+                              softBg: const Color(0xFFF5F3FF),
+                              softBorder: const Color(0xFFDDD6FE),
+                              controller: _finpayCtrl,
+                              currentAmount: _finpayAmount,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            // 4. Catatan (Opsional)
+                            NeuBox(
+                              style: NeuStyle.raised,
+                              radius: 16,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: TextField(
+                                controller: _notesCtrl,
+                                enabled: !_submitting,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: WahanaColors.ink,
+                                ),
+                                decoration: const InputDecoration(
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  hintText: 'Catatan tambahan (opsional)...',
+                                  hintStyle: TextStyle(
+                                    fontSize: 12.5,
+                                    color: WahanaColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      // Sticky Footer Ringkasan + Tombol Simpan
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                        decoration: const BoxDecoration(
+                          color: WahanaColors.white,
+                          border: Border(
+                            top: BorderSide(color: Color(0xFFE2E8F0)),
+                          ),
+                        ),
+                        child: SafeArea(
+                          top: false,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    _docCount == 2
+                                        ? '2 Dokumen (LA + FINPAY)'
+                                        : (_docCount == 1
+                                              ? '1 Dokumen (${_laAmount > 0 ? 'LA' : 'FINPAY'})'
+                                              : 'Belum ada nominal diisi'),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: WahanaColors.textSecondary,
+                                    ),
+                                  ),
+                                  Text(
+                                    _formatRupiah(_totalAmount),
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w900,
+                                      color: WahanaColors.maroon,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 48,
+                                child: ElevatedButton(
+                                  onPressed:
+                                      (_submitting ||
+                                          _isCutoffClosed ||
+                                          _totalAmount < 1000)
+                                      ? null
+                                      : _submit,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: WahanaColors.maroon,
+                                    foregroundColor: Colors.white,
+                                    disabledBackgroundColor: const Color(
+                                      0xFFCBD5E1,
+                                    ),
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  child: _submitting
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Text(
+                                          buttonLabel,
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-            ),
-
-            // Sticky Submit Bar
-            Container(
-              padding: const EdgeInsets.fromLTRB(14.0, 10.0, 14.0, 14.0),
-              decoration: const BoxDecoration(
-                color: WahanaColors.bg,
-                border: Border(
-                  top: BorderSide(color: Color(0xFFDCE1EE), width: 1.0),
-                ),
-              ),
-              child: GestureDetector(
-                onTap: canSubmit ? _handleSubmit : null,
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  height: 52.0,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16.0),
-                    color: canSubmit ? activeAccent : const Color(0xFFCBD5E1),
-                    boxShadow: canSubmit
-                        ? [
-                            BoxShadow(
-                              color: activeAccent.withOpacity(0.32),
-                              blurRadius: 12.0,
-                              offset: const Offset(0.0, 4.0),
-                            ),
-                          ]
-                        : null,
+                      ),
+                    ],
                   ),
-                  alignment: Alignment.center,
-                  child: _submitting
-                      ? const SizedBox(
-                          height: 18.0,
-                          child: DotsLoadingView(color: WahanaColors.white),
-                        )
-                      : Text(
-                          !hasType
-                              ? 'Pilih Tipe LA / FINPAY Terlebih Dahulu'
-                              : (_amountValue < 1000
-                                  ? 'Masukkan Nominal Deposit'
-                                  : 'Proses Deposit $_selectedDepositType • ${_formatRupiah(_amountValue)}'),
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: WahanaColors.white,
-                          ),
-                        ),
-                ),
+          ),
+          if (_submitting) _buildSubmittingOverlay(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSubmittingOverlay() {
+    final String label = _docCount == 2
+        ? 'Menerbitkan 2 Dokumen Deposit (LA & FINPAY)...'
+        : (_laAmount > 0
+              ? 'Menerbitkan Dokumen Deposit LA...'
+              : 'Menerbitkan Dokumen Deposit FINPAY...');
+
+    return Positioned.fill(
+      child: AbsorbPointer(
+        absorbing: true,
+        child: Container(
+          color: const Color(0x99111827),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxWidth: 300),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDE7ED),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.account_balance_wallet_rounded,
+                      color: WahanaColors.maroon,
+                      size: 26,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const DotsLoadingView(color: WahanaColors.maroon),
+                  const SizedBox(height: 14),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: WahanaColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Mohon tunggu sebentar, jangan tutup halaman.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: WahanaColors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTypeCard({
-    required String typeKey,
+  Widget _buildDepositInputCard({
+    required bool isLa,
     required String title,
     required String subtitle,
-    required IconData icon,
     required Color accent,
+    required Color softBg,
+    required Color softBorder,
+    required TextEditingController controller,
+    required int currentAmount,
   }) {
-    final bool selected = _selectedDepositType == typeKey;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        setState(() => _selectedDepositType = typeKey);
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14.0),
-        decoration: BoxDecoration(
-          color: selected ? accent : Colors.white,
-          borderRadius: BorderRadius.circular(18.0),
-          border: Border.all(
-            color: selected ? accent : const Color(0xFFE2E8F0),
-            width: selected ? 2.0 : 1.2,
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: accent.withOpacity(0.28),
-                    blurRadius: 14.0,
-                    offset: const Offset(0.0, 5.0),
-                  ),
-                ]
-              : null,
+    final bool active = currentAmount > 0;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: active ? softBg : WahanaColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: active ? accent : const Color(0xFFE2E8F0),
+          width: active ? 1.6 : 1.0,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0D0F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: accent,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: WahanaColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: active ? accent : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  active ? 'Terisi' : 'Kosong',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: active ? Colors.white : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: active ? softBorder : const Color(0xFFCBD5E1)),
+            ),
+            child: Row(
               children: [
-                Icon(
-                  icon,
-                  size: 24.0,
-                  color: selected ? Colors.white : accent,
+                Text(
+                  'Rp',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
                 ),
-                Icon(
-                  selected
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 20.0,
-                  color: selected ? Colors.white : const Color(0xFFCBD5E1),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    enabled: !_submitting && !_isCutoffClosed,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    onChanged: (v) => _onFieldChanged(isLa: isLa, raw: v),
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: WahanaColors.ink,
+                    ),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      hintText: '0',
+                      hintStyle: TextStyle(
+                        fontSize: 17,
+                        color: Color(0xFFCBD5E1),
+                      ),
+                    ),
+                  ),
                 ),
+                if (active)
+                  IconButton(
+                    onPressed: _submitting
+                        ? null
+                        : () => _setFieldAmount(isLa: isLa, val: 0),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: Color(0xFF94A3B8),
+                    ),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                  ),
               ],
             ),
-            const SizedBox(height: 10.0),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                color: selected ? Colors.white : WahanaColors.ink,
-              ),
-            ),
-            const SizedBox(height: 2.0),
-            Text(
-              subtitle,
-              style: TextStyle(
-                fontSize: 10.5,
-                color: selected
-                    ? Colors.white.withOpacity(0.85)
-                    : WahanaColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _quickAmountChip(String label, int addValue, Color accent) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        _setAmountValue(_amountValue + addValue);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 7.0),
-        decoration: BoxDecoration(
-          color: accent.withOpacity(0.09),
-          borderRadius: BorderRadius.circular(20.0),
-          border: Border.all(color: accent.withOpacity(0.25)),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: accent,
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _chipBadge(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9.0, vertical: 4.0),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(8.0),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (int i = 0; i < _quickAmounts.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: (_submitting || _isCutoffClosed)
+                        ? null
+                        : () => _setFieldAmount(
+                              isLa: isLa,
+                              val: currentAmount + _quickAmounts[i],
+                            ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: softBorder),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '+${_shortChipLabel(_quickAmounts[i])}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }

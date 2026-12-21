@@ -1064,7 +1064,36 @@ class _SalesStockMovementScreenState extends State<SalesStockMovementScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF3C7),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFFDE68A)),
+          ),
+          child: const Row(
+            children: [
+              Icon(
+                Icons.admin_panel_settings_outlined,
+                size: 17,
+                color: Color(0xFFB45309),
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Transfer stok antar Sales wajib disetujui Admin di Dashboard sebelum stok masuk ke penerima.',
+                  style: TextStyle(
+                    fontSize: 11.0,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
 
         // 4. Tombol Kirim
         GestureDetector(
@@ -1269,7 +1298,10 @@ class _SalesStockMovementScreenState extends State<SalesStockMovementScreen> {
   }
 
   Widget _buildMovementCard(StockMovementRecord rec) {
-    final badge = _statusStyle(rec.status);
+    final badge = _statusStyle(
+      rec.status,
+      requiresAdminApproval: rec.requiresAdminApproval,
+    );
     final isIncoming = rec.direction == 'INCOMING';
 
     return Padding(
@@ -1405,49 +1437,83 @@ class _SalesStockMovementScreenState extends State<SalesStockMovementScreen> {
             ],
             if (isIncoming && rec.isPending) ...[
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _submitting ? null : () => _handleReject(rec),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: WahanaColors.maroon,
-                        side: const BorderSide(color: WahanaColors.maroon),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(11),
+              if (rec.requiresAdminApproval || !rec.canApprove)
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 8.5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.admin_panel_settings_outlined,
+                        size: 16,
+                        color: Color(0xFFB45309),
+                      ),
+                      SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Menunggu approval Admin di Dashboard Web sebelum stok masuk.',
+                          style: TextStyle(
+                            fontSize: 11.0,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF92400E),
+                          ),
                         ),
                       ),
-                      child: const Text(
-                        'Tolak',
-                        style: TextStyle(
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.w700,
+                    ],
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed:
+                            _submitting ? null : () => _handleReject(rec),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: WahanaColors.maroon,
+                          side: const BorderSide(color: WahanaColors.maroon),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                        child: const Text(
+                          'Tolak',
+                          style: TextStyle(
+                            fontSize: 12.0,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: _submitting ? null : () => _handleApprove(rec),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: WahanaColors.logoGreenDark,
-                        foregroundColor: WahanaColors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(11),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed:
+                            _submitting ? null : () => _handleApprove(rec),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: WahanaColors.logoGreenDark,
+                          foregroundColor: WahanaColors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
                         ),
-                      ),
-                      child: const Text(
-                        'Terima',
-                        style: TextStyle(
-                          fontSize: 12.0,
-                          fontWeight: FontWeight.w700,
+                        child: const Text(
+                          'Terima',
+                          style: TextStyle(
+                            fontSize: 12.0,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ] else if (!isIncoming && rec.isPending) ...[
               const SizedBox(height: 9),
               SizedBox(
@@ -1477,7 +1543,10 @@ class _SalesStockMovementScreenState extends State<SalesStockMovementScreen> {
     );
   }
 
-  ({String label, Color bg, Color fg}) _statusStyle(String status) {
+  ({String label, Color bg, Color fg}) _statusStyle(
+    String status, {
+    bool requiresAdminApproval = false,
+  }) {
     switch (status) {
       case 'COMPLETED':
         return (
@@ -1499,7 +1568,7 @@ class _SalesStockMovementScreenState extends State<SalesStockMovementScreen> {
         );
       default:
         return (
-          label: 'PENDING',
+          label: requiresAdminApproval ? 'TUNGGU ADMIN' : 'PENDING',
           bg: const Color(0xFFFEF3C7),
           fg: const Color(0xFFB45309),
         );

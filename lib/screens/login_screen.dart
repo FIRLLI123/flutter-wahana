@@ -47,6 +47,7 @@ class _LoginScreenState extends State<LoginScreen>
   bool _shakePasswordBox = false;
 
   bool _passwordVisible = false;
+  bool _rememberMe = true;
   bool _isSubmitting = false;
   String _errorMessage = '';
 
@@ -70,6 +71,23 @@ class _LoginScreenState extends State<LoginScreen>
 
     _emailFocus.addListener(_onFocusChanged);
     _passwordFocus.addListener(_onFocusChanged);
+    _loadSavedCredentials();
+  }
+
+  Future<void> _loadSavedCredentials() async {
+    final saved = await SessionManager.getSavedCredentials();
+    if (!mounted) return;
+    setState(() {
+      _rememberMe = saved.rememberMe;
+      if (saved.rememberMe) {
+        if (saved.email.isNotEmpty && _emailController.text.isEmpty) {
+          _emailController.text = saved.email;
+        }
+        if (saved.password.isNotEmpty && _passwordController.text.isEmpty) {
+          _passwordController.text = saved.password;
+        }
+      }
+    });
   }
 
   void _onFocusChanged() {
@@ -227,6 +245,11 @@ class _LoginScreenState extends State<LoginScreen>
         result.token,
         result.profile,
         menus: result.menus,
+      );
+      await SessionManager.saveCredentials(
+        email: email,
+        password: password,
+        rememberMe: _rememberMe,
       );
       if (!mounted) return;
 
@@ -688,6 +711,83 @@ class _LoginScreenState extends State<LoginScreen>
                                                   ),
                                                 ),
                                               ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+
+                                  // Checkbox "Ingat saya" (Simpan email & password untuk login berikutnya)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 16.0,
+                                      right: 16.0,
+                                      top: 2.0,
+                                      bottom: 2.0,
+                                    ),
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _isSubmitting
+                                          ? null
+                                          : () {
+                                              final bool next = !_rememberMe;
+                                              setState(() => _rememberMe = next);
+                                              if (!next) {
+                                                SessionManager.saveCredentials(
+                                                  email: '',
+                                                  password: '',
+                                                  rememberMe: false,
+                                                );
+                                              }
+                                            },
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          SizedBox(
+                                            width: 22.0,
+                                            height: 22.0,
+                                            child: Checkbox(
+                                              value: _rememberMe,
+                                              onChanged: _isSubmitting
+                                                  ? null
+                                                  : (val) {
+                                                      final bool next =
+                                                          val ?? false;
+                                                      setState(
+                                                        () => _rememberMe = next,
+                                                      );
+                                                      if (!next) {
+                                                        SessionManager
+                                                            .saveCredentials(
+                                                          email: '',
+                                                          password: '',
+                                                          rememberMe: false,
+                                                        );
+                                                      }
+                                                    },
+                                              activeColor: WahanaColors.maroon,
+                                              checkColor: WahanaColors.white,
+                                              side: const BorderSide(
+                                                color: WahanaColors.textSecondary,
+                                                width: 1.5,
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(5.0),
+                                              ),
+                                              materialTapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8.0),
+                                          const Text(
+                                            'Ingat saya',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: WahanaColors.textSecondary,
                                             ),
                                           ),
                                         ],

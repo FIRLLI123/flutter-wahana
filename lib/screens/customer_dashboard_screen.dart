@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api_client.dart';
 import '../api/session_manager.dart';
@@ -8,6 +9,7 @@ import '../services/location_service.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dots_loading_view.dart';
 import '../widgets/neu_box.dart';
+import '../widgets/outlet_combined_receipt_sheet.dart';
 import '../widgets/skeleton_view.dart';
 import '../widgets/slime_refresh_view.dart';
 import 'create_deposit_screen.dart';
@@ -936,6 +938,9 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
           ),
         ),
 
+        // 2b. Tombol Print Struk Outlet (Membuka UI Detail Print + Share)
+        _buildPrintOutletButton(data.todayOutletReceipt),
+
         // 3. Ringkasan Piutang (AR) Toko
         const Padding(
           padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 2.0),
@@ -1090,11 +1095,11 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
           ),
         ),
 
-        // 4. Riwayat SO Terakhir di Toko Ini
+        // 4. Riwayat Transaksi Terakhir di Toko Ini (SO Fisik & Deposit)
         const Padding(
           padding: EdgeInsets.fromLTRB(14.0, 6.0, 14.0, 2.0),
           child: Text(
-            'Riwayat SO Terakhir',
+            'Riwayat Transaksi Terakhir',
             style: TextStyle(
               fontSize: 16.0,
               fontWeight: FontWeight.w500,
@@ -1102,7 +1107,7 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
             ),
           ),
         ),
-        if (data.recentOrders.isEmpty)
+        if (data.recentOrders.isEmpty && data.recentDeposits.isEmpty)
           NeuBox(
             style: NeuStyle.raised,
             radius: 18.0,
@@ -1111,7 +1116,7 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
               vertical: 18.0,
             ),
             child: const Text(
-              'Belum ada riwayat transaksi Sales Order pada toko ini.',
+              'Belum ada riwayat transaksi pada toko ini.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.0,
@@ -1119,7 +1124,7 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
               ),
             ),
           )
-        else
+        else ...[
           for (final so in data.recentOrders)
             NeuBox(
               style: NeuStyle.raised,
@@ -1134,13 +1139,26 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          so.docNumber,
-                          style: const TextStyle(
-                            fontSize: 13.0,
-                            fontWeight: FontWeight.w600,
-                            color: WahanaColors.ink,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                so.docNumber,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.0,
+                                  fontWeight: FontWeight.w600,
+                                  color: WahanaColors.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6.0),
+                            _buildTagPill(
+                              text: 'FISIK',
+                              bg: const Color(0x16A0243C),
+                              fg: WahanaColors.maroon,
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 2.0),
                         Text(
@@ -1164,7 +1182,109 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
                 ],
               ),
             ),
+          for (final dep in data.recentDeposits)
+            NeuBox(
+              style: NeuStyle.raised,
+              radius: 18.0,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 15.0,
+                vertical: 12.0,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                dep.docNumber,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.0,
+                                  fontWeight: FontWeight.w600,
+                                  color: WahanaColors.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6.0),
+                            _buildTagPill(
+                              text: 'DEPOSIT ${dep.depositType}',
+                              bg: dep.depositType == 'FINPAY'
+                                  ? const Color(0x1A6D28D9)
+                                  : const Color(0x1A0284C7),
+                              fg: dep.depositType == 'FINPAY'
+                                  ? const Color(0xFF6D28D9)
+                                  : const Color(0xFF0369A1),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2.0),
+                        Text(
+                          '${dep.depositDate}${dep.nomorRs.isNotEmpty ? ' • RS: ${dep.nomorRs}' : ''}',
+                          style: const TextStyle(
+                            fontSize: 11.0,
+                            color: WahanaColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    _formatRupiah(dep.amount),
+                    style: const TextStyle(
+                      fontSize: 13.0,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0369A1),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildPrintOutletButton(OutletCombinedReceiptData? rec) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.lightImpact();
+        if (rec == null || !rec.hasTransactions) {
+          _showFloatingToast(
+            'Belum ada transaksi hari ini untuk dicetak',
+            isSuccess: false,
+          );
+          return;
+        }
+        OutletCombinedReceiptSheet.show(context, receipt: rec);
+      },
+      child: NeuBox(
+        style: NeuStyle.raised,
+        radius: 16.0,
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 13.0),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: const [
+            Icon(
+              Icons.print_rounded,
+              size: 19.0,
+              color: WahanaColors.maroon,
+            ),
+            SizedBox(width: 9.0),
+            Text(
+              'Print',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: WahanaColors.maroon,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

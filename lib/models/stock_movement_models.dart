@@ -131,6 +131,8 @@ class StockMovementRecord {
   final String senderLabel;
   final String receiverLabel;
   final bool isFromAdmin;
+  final bool requiresAdminApproval;
+  final bool canApprove;
   final String notes;
   final int totalQty;
   final int itemsCount;
@@ -146,6 +148,8 @@ class StockMovementRecord {
     this.senderLabel = '',
     this.receiverLabel = '',
     this.isFromAdmin = false,
+    this.requiresAdminApproval = false,
+    this.canApprove = false,
     this.notes = '',
     this.totalQty = 0,
     this.itemsCount = 0,
@@ -164,16 +168,28 @@ class StockMovementRecord {
             .toList()
         : const <StockMovementLineItem>[];
 
+    final status = (json['status'] ?? 'PENDING').toString().toUpperCase();
+    final direction = (json['direction'] ?? 'INCOMING').toString().toUpperCase();
+    final isFromAdmin = json['is_from_admin'] == true;
+    final requiresAdmin = json.containsKey('requires_admin_approval')
+        ? json['requires_admin_approval'] == true
+        : (!isFromAdmin && direction == 'INCOMING');
+    final canApprove = json.containsKey('can_approve')
+        ? json['can_approve'] == true
+        : (status == 'PENDING' && direction == 'INCOMING' && !requiresAdmin);
+
     return StockMovementRecord(
       id: _toInt(json['id']),
       docNumber: (json['doc_number'] ?? '').toString(),
       movementDate: (json['movement_date'] ?? '').toString(),
       time: (json['time'] ?? '').toString(),
-      status: (json['status'] ?? 'PENDING').toString().toUpperCase(),
-      direction: (json['direction'] ?? 'INCOMING').toString().toUpperCase(),
+      status: status,
+      direction: direction,
       senderLabel: (json['sender_label'] ?? '').toString(),
       receiverLabel: (json['receiver_label'] ?? '').toString(),
-      isFromAdmin: json['is_from_admin'] == true,
+      isFromAdmin: isFromAdmin,
+      requiresAdminApproval: requiresAdmin,
+      canApprove: canApprove,
       notes: (json['notes'] ?? '').toString(),
       totalQty: _toInt(json['total_qty']),
       itemsCount: _toInt(json['items_count']),

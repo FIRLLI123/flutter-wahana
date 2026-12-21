@@ -94,6 +94,18 @@ class ApiClient {
     }
   }
 
+  static bool _isRetryableConnectionError(Object e) {
+    if (e is HttpException || e is SocketException) {
+      final msg = e.toString().toLowerCase();
+      return msg.contains('connection reset by peer') ||
+          msg.contains('connection closed before full header') ||
+          msg.contains('connection closed while receiving data') ||
+          msg.contains('broken pipe') ||
+          msg.contains('software caused connection abort');
+    }
+    return false;
+  }
+
   static Future<({int statusCode, String body})> _sendRequest({
     required String method,
     required String path,
@@ -103,80 +115,101 @@ class ApiClient {
     Duration timeout = _timeout,
   }) async {
     final Uri url = _uri(path);
-    final Stopwatch sw = Stopwatch()..start();
+    final bool isSafeGet = method.toUpperCase() == 'GET';
+    final int maxAttempts = isSafeGet ? 2 : 1;
 
-    _logDebug(
-      '┌── [API REQ] $method $url${token != null ? ' (Bearer Auth)' : ''}',
-    );
-    if (jsonBody != null && jsonBody.isNotEmpty) {
-      _logDebug('│ Body: ${_maskSensitiveJson(jsonBody)}');
-    }
+    for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+      final Stopwatch sw = Stopwatch()..start();
 
-    final HttpClient client = HttpClient()..connectionTimeout = timeout;
-    try {
-      final HttpClientRequest req =
-          await client.openUrl(method, url).timeout(timeout);
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      req.headers.set(
-        HttpHeaders.contentTypeHeader,
-        'application/json; charset=UTF-8',
+      _logDebug(
+        '┌── [API REQ${attempt > 1 ? ' RETRY#$attempt' : ''}] $method $url${token != null ? ' (Bearer Auth)' : ''}',
       );
-      req.headers.set('X-App-Build', AppVersion.buildNumber.toString());
-      if (token != null && token.trim().isNotEmpty) {
+      if (jsonBody != null && jsonBody.isNotEmpty) {
+        _logDebug('│ Body: ${_maskSensitiveJson(jsonBody)}');
+      }
+
+      final HttpClient client = HttpClient()..connectionTimeout = timeout;
+      try {
+        final HttpClientRequest req =
+            await client.openUrl(method, url).timeout(timeout);
+        req.persistentConnection = false;
+        req.headers.set(HttpHeaders.connectionHeader, 'close');
+        req.headers.set(HttpHeaders.acceptHeader, 'application/json');
         req.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer ${token.trim()}',
+          HttpHeaders.contentTypeHeader,
+          'application/json; charset=UTF-8',
         );
-        req.headers.set('X-Mobile-Token', token.trim());
-      }
-      if (extraHeaders != null) {
-        extraHeaders.forEach((k, v) {
-          if (v.trim().isNotEmpty) {
-            req.headers.set(k, v.trim());
-          }
-        });
-      }
-      if (jsonBody != null) {
-        final List<int> bytes = utf8.encode(jsonBody);
-        req.contentLength = bytes.length;
-        req.add(bytes);
-      }
-
-      final HttpClientResponse res = await req.close().timeout(timeout);
-      final String responseBody =
-          await res.transform(utf8.decoder).join().timeout(timeout);
-      sw.stop();
-
-      final String tag =
-          (res.statusCode >= 200 && res.statusCode < 300) ? 'OK' : 'ERROR';
-      _logDebug(
-        '├── [API RES $tag] ${res.statusCode} (${sw.elapsedMilliseconds} ms) $method $path',
-      );
-      _logDebug('└── Body: ${_maskSensitiveJson(responseBody)}');
-
-      if (res.statusCode == 426) {
-        try {
-          final parsed = jsonDecode(responseBody) as Map<String, dynamic>;
-          final data = parsed['data'];
-          if (data is Map<String, dynamic>) {
-            final release = AppReleaseInfo.fromJson(data);
-            if (release.versionCode > 0 && release.downloadUrl.isNotEmpty) {
-              ForceUpdateDialog.showFromGlobalInterceptor(release);
+        req.headers.set('X-App-Build', AppVersion.buildNumber.toString());
+        if (token != null && token.trim().isNotEmpty) {
+          req.headers.set(
+            HttpHeaders.authorizationHeader,
+            'Bearer ${token.trim()}',
+          );
+          req.headers.set('X-Mobile-Token', token.trim());
+        }
+        if (extraHeaders != null) {
+          extraHeaders.forEach((k, v) {
+            if (v.trim().isNotEmpty) {
+              req.headers.set(k, v.trim());
             }
-          }
-        } catch (_) {}
-      }
+          });
+        }
+        if (jsonBody != null) {
+          final List<int> bytes = utf8.encode(jsonBody);
+          req.contentLength = bytes.length;
+          req.add(bytes);
+        }
 
-      return (statusCode: res.statusCode, body: responseBody);
-    } catch (e) {
-      sw.stop();
-      _logDebug(
-        '└── [API EXCEPTION] (${sw.elapsedMilliseconds} ms) $method $url -> $e',
-      );
-      rethrow;
-    } finally {
-      client.close(force: false);
+        final HttpClientResponse res = await req.close().timeout(timeout);
+        final String responseBody =
+            await res.transform(utf8.decoder).join().timeout(timeout);
+        sw.stop();
+
+        final String tag =
+            (res.statusCode >= 200 && res.statusCode < 300) ? 'OK' : 'ERROR';
+        _logDebug(
+          '├── [API RES $tag] ${res.statusCode} (${sw.elapsedMilliseconds} ms) $method $path',
+        );
+        _logDebug('└── Body: ${_maskSensitiveJson(responseBody)}');
+
+        if (res.statusCode == 426) {
+          try {
+            final parsed = jsonDecode(responseBody) as Map<String, dynamic>;
+            final data = parsed['data'];
+            if (data is Map<String, dynamic>) {
+              final release = AppReleaseInfo.fromJson(data);
+              if (release.versionCode > 0 && release.downloadUrl.isNotEmpty) {
+                ForceUpdateDialog.showFromGlobalInterceptor(release);
+              }
+            }
+          } catch (_) {}
+        }
+
+        return (statusCode: res.statusCode, body: responseBody);
+      } catch (e) {
+        sw.stop();
+        _logDebug(
+          '└── [API EXCEPTION] (${sw.elapsedMilliseconds} ms) $method $url -> $e',
+        );
+        final bool isResetErr = _isRetryableConnectionError(e);
+        if (isSafeGet && attempt < maxAttempts && isResetErr) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          continue;
+        }
+        if (isResetErr || e is HttpException) {
+          throw const ApiFailure(
+            message: 'Koneksi ke server terputus, silakan coba lagi.',
+          );
+        }
+        rethrow;
+      } finally {
+        client.close(force: true);
+      }
     }
+
+    throw const ApiFailure(
+      message: 'Koneksi ke server terputus, silakan coba lagi.',
+    );
   }
 
   static Future<LoginSuccessResult> login({
@@ -662,21 +695,29 @@ class ApiClient {
   static Future<DepositSubmitResult> submitDeposit({
     required String token,
     required int customerId,
-    required String depositType,
-    required int amount,
+    String? depositType,
+    int? amount,
+    int? laAmount,
+    int? finpayAmount,
     int? checkinId,
     String? notes,
     String? externalRef,
   }) async {
     try {
+      final bool isCombined = laAmount != null || finpayAmount != null;
       final res = await _sendRequest(
         method: 'POST',
         path: '/api/mobile/deposits/submit',
         token: token,
         jsonBody: jsonEncode({
           'customer_id': customerId,
-          'deposit_type': depositType,
-          'amount': amount,
+          if (isCombined) ...{
+            'la_amount': laAmount ?? 0,
+            'finpay_amount': finpayAmount ?? 0,
+          } else ...{
+            'deposit_type': depositType ?? 'LA',
+            'amount': amount ?? 0,
+          },
           if (checkinId != null) 'checkin_id': checkinId,
           if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
           if (externalRef != null && externalRef.trim().isNotEmpty)

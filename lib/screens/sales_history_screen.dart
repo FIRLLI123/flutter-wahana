@@ -8,6 +8,7 @@ import '../services/thermal_printer_service.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dots_loading_view.dart';
 import '../widgets/neu_box.dart';
+import '../widgets/outlet_combined_receipt_sheet.dart';
 import '../widgets/printer_settings_sheet.dart';
 import '../widgets/so_cart_fx.dart';
 import 'deposit_receipt_preview_screen.dart';
@@ -214,6 +215,100 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
         duration: const Duration(seconds: 3),
       ),
     );
+  }
+
+  List<SalesHistoryOutletDeposit> _filteredOutletDeposits(
+    SalesHistoryResponse data,
+  ) {
+    if (_selectedTypeKey != 'ALL') return const [];
+    final q = _searchQuery.trim().toLowerCase();
+    return data.outletDeposits.where((d) {
+      if (q.isEmpty) return true;
+      return d.docNumber.toLowerCase().contains(q) ||
+          d.customerName.toLowerCase().contains(q) ||
+          d.customerCode.toLowerCase().contains(q) ||
+          d.depositType.toLowerCase().contains(q) ||
+          d.nomorRs.toLowerCase().contains(q) ||
+          d.digiposId.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  /// Bangun Struk Gabungan Per Outlet pada Tanggal Tertentu (Barang Fisik + Deposit LA/Finpay)
+  /// supaya saat sales klik Print/Share di Riwayat, outlet langsung melihat total bayar lengkap.
+  void _openCombinedOutletReceipt({
+    required SalesHistoryResponse data,
+    required int customerId,
+    required String customerCode,
+    required String customerName,
+    required String customerAddress,
+    required String dateRaw,
+    required String dateLabel,
+  }) {
+    bool sameOutlet(int cId, String cCode) {
+      if (customerId > 0 && cId > 0) return cId == customerId;
+      return cCode.toUpperCase() == customerCode.toUpperCase();
+    }
+
+    final physLines = <OutletReceiptPhysicalLine>[];
+    int physTotal = 0;
+    for (final ord in data.orders) {
+      if (ord.orderDate != dateRaw || !sameOutlet(ord.customerId, ord.customerCode)) {
+        continue;
+      }
+      for (final it in ord.items) {
+        physLines.add(
+          OutletReceiptPhysicalLine(
+            soNumber: ord.docNumber,
+            sku: it.sku,
+            name: it.name,
+            uom: 'pcs',
+            quantity: it.quantity,
+            unitPrice: it.unitPrice,
+            subtotal: it.subtotal,
+          ),
+        );
+        physTotal += it.subtotal;
+      }
+    }
+
+    final depLines = <OutletReceiptDepositLine>[];
+    int depTotal = 0;
+    for (final dep in data.outletDeposits) {
+      if (dep.depositDate != dateRaw || !sameOutlet(dep.customerId, dep.customerCode)) {
+        continue;
+      }
+      depLines.add(
+        OutletReceiptDepositLine(
+          id: dep.id,
+          docNumber: dep.docNumber,
+          depositType: dep.depositType,
+          amount: dep.amount,
+          nomorRs: dep.nomorRs,
+          digiposId: dep.digiposId,
+          time: dep.depositTime,
+        ),
+      );
+      depTotal += dep.amount;
+    }
+
+    final combined = OutletCombinedReceiptData(
+      dateRaw: dateRaw,
+      dateLabel: dateLabel,
+      customerId: customerId,
+      customerName: customerName,
+      customerCode: customerCode,
+      customerAddress: customerAddress,
+      salesName: data.salesName,
+      salesCode: data.salesCode,
+      tapName: data.tapName,
+      physicalTotal: physTotal,
+      depositTotal: depTotal,
+      grandTotal: physTotal + depTotal,
+      physicalItems: physLines,
+      deposits: depLines,
+    );
+
+    OutletCombinedReceiptSheet.show(context, receipt: combined);
   }
 
   List<SalesHistoryOrder> _filteredOrders(SalesHistoryResponse data) {
@@ -1424,10 +1519,14 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
             ),
           ),
 
-          // List SO
+          // List Gabungan: SO Fisik + Deposit (Khusus Struk Outlet; Deposit tidak masuk total penjualan fisik)
           Expanded(
-            child: filtered.isEmpty
-                ? ListView(
+            child: Builder(
+              builder: (_) {
+                final filteredDeps = _filteredOutletDeposits(data);
+                final int totalListCount = filtered.length + filteredDeps.length;
+                if (totalListCount == 0) {
+                  return ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: const [
                       SizedBox(height: 80.0),
@@ -1446,13 +1545,24 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                         ),
                       ),
                     ],
-                  )
-                : ListView.builder(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 20.0),
-                    itemCount: filtered.length,
-                    itemBuilder: (_, idx) => _buildOrderCard(filtered[idx]),
-                  ),
+                  );
+                }
+                return ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(12.0, 4.0, 12.0, 20.0),
+                  itemCount: totalListCount,
+                  itemBuilder: (_, idx) {
+                    if (idx < filtered.length) {
+                      return _buildOrderCard(data, filtered[idx]);
+                    }
+                    return _buildOutletDepositCard(
+                      data,
+                      filteredDeps[idx - filtered.length],
+                    );
+                  },
+                );
+              },
+            ),
           ),
         ],
       ),
@@ -1488,10 +1598,16 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     );
   }
 
-  Widget _buildOrderCard(SalesHistoryOrder ord) {
+  Widget _buildOrderCard(SalesHistoryResponse data, SalesHistoryOrder ord) {
     final visibleItems = _selectedTypeKey == 'ALL'
         ? ord.items
         : ord.items.where((it) => it.typeKey == _selectedTypeKey).toList();
+    final bool hasPairedDeposit = data.outletDeposits.any(
+      (d) =>
+          d.depositDate == ord.orderDate &&
+          ((ord.customerId > 0 && d.customerId == ord.customerId) ||
+              d.customerCode.toUpperCase() == ord.customerCode.toUpperCase()),
+    );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10.0),
@@ -1695,7 +1811,17 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                   ),
                 ),
                 GestureDetector(
-                  onTap: () => _openSoReceiptPreview(ord),
+                  onTap: () => hasPairedDeposit
+                      ? _openCombinedOutletReceipt(
+                          data: data,
+                          customerId: ord.customerId,
+                          customerCode: ord.customerCode,
+                          customerName: ord.customerName,
+                          customerAddress: ord.receipt.customerAddress,
+                          dateRaw: ord.orderDate,
+                          dateLabel: ord.orderDateLabel,
+                        )
+                      : _openSoReceiptPreview(ord),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
                     decoration: BoxDecoration(
@@ -1703,21 +1829,157 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                       borderRadius: BorderRadius.circular(11.0),
                       border: Border.all(color: const Color(0xFFF5C2D1)),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.print_rounded,
                           size: 15.0,
                           color: WahanaColors.maroon,
                         ),
-                        SizedBox(width: 5.0),
+                        const SizedBox(width: 5.0),
                         Text(
-                          'Print Ulang',
-                          style: TextStyle(
+                          hasPairedDeposit ? 'Print + Deposit' : 'Print Ulang',
+                          style: const TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                             color: WahanaColors.maroon,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOutletDepositCard(
+    SalesHistoryResponse data,
+    SalesHistoryOutletDeposit dep,
+  ) {
+    final bool isFinpay = dep.depositType == 'FINPAY';
+    final Color accent = isFinpay
+        ? const Color(0xFF6D28D9)
+        : const Color(0xFF0369A1);
+    final Color softBg = isFinpay
+        ? const Color(0xFFF5F3FF)
+        : const Color(0xFFF0F9FF);
+    final Color softBorder = isFinpay
+        ? const Color(0xFFDDD6FE)
+        : const Color(0xFFBAE6FD);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10.0),
+      child: NeuBox(
+        style: NeuStyle.raised,
+        radius: 18.0,
+        padding: const EdgeInsets.all(14.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+                  decoration: BoxDecoration(
+                    color: softBg,
+                    borderRadius: BorderRadius.circular(8.0),
+                    border: Border.all(color: softBorder),
+                  ),
+                  child: Text(
+                    'DEPOSIT ${dep.depositType} • STRUK OUTLET',
+                    style: TextStyle(
+                      fontSize: 10.0,
+                      fontWeight: FontWeight.w800,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${dep.depositDateLabel} • ${dep.depositTime}',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: WahanaColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8.0),
+            Text(
+              '${dep.customerName} (${dep.customerCode})',
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: WahanaColors.ink,
+              ),
+            ),
+            const SizedBox(height: 2.0),
+            Text(
+              '${dep.docNumber}${dep.nomorRs.isNotEmpty ? ' • RS: ${dep.nomorRs}' : (dep.digiposId.isNotEmpty ? ' • Digipos: ${dep.digiposId}' : '')}',
+              style: const TextStyle(
+                fontSize: 11.0,
+                color: WahanaColors.textSecondary,
+              ),
+            ),
+            const Divider(height: 16.0, thickness: 1.0, color: Color(0xFFE2E7F0)),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Nominal Deposit (Non-Omzet Fisik)',
+                        style: TextStyle(
+                          fontSize: 10.0,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        _formatRupiah(dep.amount),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => _openCombinedOutletReceipt(
+                    data: data,
+                    customerId: dep.customerId,
+                    customerCode: dep.customerCode,
+                    customerName: dep.customerName,
+                    customerAddress: dep.customerAddress,
+                    dateRaw: dep.depositDate,
+                    dateLabel: dep.depositDateLabel,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
+                    decoration: BoxDecoration(
+                      color: softBg,
+                      borderRadius: BorderRadius.circular(11.0),
+                      border: Border.all(color: softBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.print_rounded, size: 15.0, color: accent),
+                        const SizedBox(width: 5.0),
+                        Text(
+                          'Print / Share',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
                           ),
                         ),
                       ],

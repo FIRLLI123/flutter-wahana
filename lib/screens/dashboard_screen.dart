@@ -3061,9 +3061,6 @@ class _DashboardScreenState extends State<DashboardScreen>
         ? '#${_profile.userId} • Sales #${_profile.salesId}'
         : '-';
     final String warehouseSubtitle = _profile.warehouseCode;
-    final double limitRatio = _profile.salesLimit > 0
-        ? (_profile.sisaLimit / _profile.salesLimit).clamp(0.0, 1.0)
-        : 0.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3233,72 +3230,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         ),
 
-        // 4. Kartu Sisa Limit Kanvas (Plafon)
-        if (_profile.salesLimit > 0)
-          NeuBox(
-            style: NeuStyle.raised,
-            radius: 18.0,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16.0,
-              vertical: 14.0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Sisa limit kanvas',
-                        style: TextStyle(
-                          fontSize: 13.0,
-                          color: WahanaColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      _formatRupiah(_profile.sisaLimit),
-                      style: const TextStyle(
-                        fontSize: 14.0,
-                        fontWeight: FontWeight.w600,
-                        color: WahanaColors.ink,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8.0),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4.0),
-                  child: SizedBox(
-                    height: 6.0,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Container(color: WahanaColors.skeleton),
-                        FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: limitRatio,
-                          child: Container(color: WahanaColors.maroon),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6.0),
-                Text(
-                  'Plafon total ${_formatRupiah(_profile.salesLimit)}',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 11.0,
-                    color: WahanaColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-        // 5. Pengaturan Printer Thermal Bluetooth
+        // 4. Pengaturan Printer Thermal Bluetooth (Sisa Limit Kanvas disembunyikan)
         NeuBox(
           style: NeuStyle.raised,
           radius: 18.0,
@@ -3729,6 +3661,7 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet>
         newPassword: newVal,
         confirmPassword: confirmVal,
       );
+      await SessionManager.updateSavedPasswordIfRemembered(newVal);
       if (!mounted) return;
       Navigator.of(context).pop(_ChangePwdOutcome(message: msg));
     } on ApiFailure catch (err) {

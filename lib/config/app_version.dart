@@ -13,8 +13,8 @@
 class AppVersion {
   AppVersion._();
 
-  static const String version = '1.0.1';
-  static const int buildNumber = 1;
+  static const String version = '1.1.3';
+  static const int buildNumber = 5;
   static const String env = 'staging'; // ubah ke 'prod' saat rilis produksi
 
   /// Contoh: 'v1.0.0-staging' atau 'v1.0.0' (jika prod)
@@ -22,8 +22,7 @@ class AppVersion {
       (env.isEmpty || env == 'prod') ? 'v$version' : 'v$version-$env';
 
   /// Contoh: 'Velo Force v1.0.0 (staging)' atau 'Velo Force v1.0.0'
-  static String get fullLabel =>
-      (env.isEmpty || env == 'prod')
-          ? 'Velo Force v$version'
-          : 'Velo Force v$version ($env)';
+  static String get fullLabel => (env.isEmpty || env == 'prod')
+      ? 'Velo Force v$version'
+      : 'Velo Force v$version ($env)';
 }

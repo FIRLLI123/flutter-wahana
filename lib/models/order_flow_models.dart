@@ -363,11 +363,202 @@ class CustomerRecentOrder {
   }
 }
 
+class CustomerRecentDeposit {
+  final int id;
+  final String docNumber;
+  final String depositType; // LA | FINPAY
+  final String depositDate;
+  final String depositDateRaw;
+  final int amount;
+  final String nomorRs;
+  final String digiposId;
+  final String status;
+
+  const CustomerRecentDeposit({
+    required this.id,
+    required this.docNumber,
+    required this.depositType,
+    required this.depositDate,
+    this.depositDateRaw = '',
+    required this.amount,
+    this.nomorRs = '',
+    this.digiposId = '',
+    this.status = 'CONFIRMED',
+  });
+
+  factory CustomerRecentDeposit.fromJson(Map<String, dynamic> json) {
+    return CustomerRecentDeposit(
+      id: _asInt(json['id']),
+      docNumber: (json['doc_number'] ?? '-').toString(),
+      depositType: (json['deposit_type'] ?? 'LA').toString().toUpperCase(),
+      depositDate: (json['deposit_date'] ?? '-').toString(),
+      depositDateRaw: (json['deposit_date_raw'] ?? '').toString(),
+      amount: _asInt(json['amount']),
+      nomorRs: (json['nomor_rs'] ?? '').toString(),
+      digiposId: (json['digipos_id'] ?? '').toString(),
+      status: (json['status'] ?? 'CONFIRMED').toString(),
+    );
+  }
+}
+
+class OutletReceiptPhysicalLine {
+  final String soNumber;
+  final String sku;
+  final String name;
+  final String uom;
+  final int quantity;
+  final int unitPrice;
+  final int subtotal;
+
+  const OutletReceiptPhysicalLine({
+    this.soNumber = '-',
+    this.sku = '-',
+    required this.name,
+    this.uom = 'PCS',
+    required this.quantity,
+    required this.unitPrice,
+    required this.subtotal,
+  });
+
+  factory OutletReceiptPhysicalLine.fromJson(Map<String, dynamic> json) {
+    return OutletReceiptPhysicalLine(
+      soNumber: (json['so_number'] ?? '-').toString(),
+      sku: (json['sku'] ?? '-').toString(),
+      name: (json['name'] ?? '-').toString(),
+      uom: (json['uom'] ?? 'PCS').toString(),
+      quantity: _asInt(json['quantity']),
+      unitPrice: _asInt(json['unit_price']),
+      subtotal: _asInt(json['subtotal']),
+    );
+  }
+}
+
+class OutletReceiptDepositLine {
+  final int id;
+  final String docNumber;
+  final String depositType; // LA | FINPAY
+  final int amount;
+  final String nomorRs;
+  final String digiposId;
+  final String time;
+
+  const OutletReceiptDepositLine({
+    this.id = 0,
+    required this.docNumber,
+    required this.depositType,
+    required this.amount,
+    this.nomorRs = '',
+    this.digiposId = '',
+    this.time = '',
+  });
+
+  factory OutletReceiptDepositLine.fromJson(Map<String, dynamic> json) {
+    return OutletReceiptDepositLine(
+      id: _asInt(json['id']),
+      docNumber: (json['doc_number'] ?? '-').toString(),
+      depositType: (json['deposit_type'] ?? 'LA').toString().toUpperCase(),
+      amount: _asInt(json['amount']),
+      nomorRs: (json['nomor_rs'] ?? '').toString(),
+      digiposId: (json['digipos_id'] ?? '').toString(),
+      time: (json['time'] ?? '').toString(),
+    );
+  }
+}
+
+class OutletCombinedReceiptData {
+  final String dateRaw;
+  final String dateLabel;
+  final int customerId;
+  final String customerName;
+  final String customerCode;
+  final String customerAddress;
+  final String salesName;
+  final String salesCode;
+  final String tapName;
+  final int physicalTotal;
+  final int depositTotal;
+  final int grandTotal;
+  final List<OutletReceiptPhysicalLine> physicalItems;
+  final List<OutletReceiptDepositLine> deposits;
+
+  const OutletCombinedReceiptData({
+    required this.dateRaw,
+    required this.dateLabel,
+    required this.customerId,
+    required this.customerName,
+    required this.customerCode,
+    this.customerAddress = '-',
+    required this.salesName,
+    required this.salesCode,
+    this.tapName = '-',
+    required this.physicalTotal,
+    required this.depositTotal,
+    required this.grandTotal,
+    required this.physicalItems,
+    required this.deposits,
+  });
+
+  bool get hasTransactions => physicalItems.isNotEmpty || deposits.isNotEmpty;
+  int get totalPhysicalQty =>
+      physicalItems.fold<int>(0, (sum, it) => sum + it.quantity);
+
+  factory OutletCombinedReceiptData.fromJson(Map<String, dynamic> json) {
+    final rawPhys = json['physical_items'];
+    final phys = rawPhys is List
+        ? rawPhys
+              .whereType<Map>()
+              .map(
+                (e) => OutletReceiptPhysicalLine.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList()
+        : const <OutletReceiptPhysicalLine>[];
+
+    final rawDeps = json['deposits'];
+    final deps = rawDeps is List
+        ? rawDeps
+              .whereType<Map>()
+              .map(
+                (e) => OutletReceiptDepositLine.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList()
+        : const <OutletReceiptDepositLine>[];
+
+    final pTotal = _asInt(json['physical_total']);
+    final dTotal = _asInt(json['deposit_total']);
+    final gTotal = json['grand_total'] != null
+        ? _asInt(json['grand_total'])
+        : (pTotal + dTotal);
+
+    return OutletCombinedReceiptData(
+      dateRaw: (json['date_raw'] ?? '').toString(),
+      dateLabel: (json['date_label'] ?? '-').toString(),
+      customerId: _asInt(json['customer_id']),
+      customerName: (json['customer_name'] ?? '-').toString(),
+      customerCode: (json['customer_code'] ?? '-').toString(),
+      customerAddress: (json['customer_address'] ?? '-').toString(),
+      salesName: (json['sales_name'] ?? '-').toString(),
+      salesCode: (json['sales_code'] ?? '-').toString(),
+      tapName: (json['tap_name'] ?? '-').toString(),
+      physicalTotal: pTotal,
+      depositTotal: dTotal,
+      grandTotal: gTotal,
+      physicalItems: phys,
+      deposits: deps,
+    );
+  }
+}
+
 class CustomerDashboardData {
   final CustomerDetailInfo customer;
   final CustomerSalesSummary salesSummary;
   final CustomerArSummary arSummary;
   final List<CustomerRecentOrder> recentOrders;
+  final List<CustomerRecentDeposit> recentDeposits;
+  final OutletCombinedReceiptData? todayOutletReceipt;
   final ActiveCheckinInfo? activeCheckin;
   final bool canTransact;
   final String salesLevel;
@@ -377,6 +568,8 @@ class CustomerDashboardData {
     required this.salesSummary,
     required this.arSummary,
     required this.recentOrders,
+    this.recentDeposits = const [],
+    this.todayOutletReceipt,
     this.activeCheckin,
     this.canTransact = true,
     this.salesLevel = 'SALES',
@@ -399,6 +592,18 @@ class CustomerDashboardData {
               )
               .toList()
         : const <CustomerRecentOrder>[];
+    final rawDeps = data['recent_deposits'];
+    final deps = rawDeps is List
+        ? rawDeps
+              .whereType<Map>()
+              .map(
+                (e) => CustomerRecentDeposit.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList()
+        : const <CustomerRecentDeposit>[];
+    final rawTodayReceipt = data['today_outlet_receipt'];
     final rawCheckin = data['active_checkin'];
 
     return CustomerDashboardData(
@@ -406,6 +611,12 @@ class CustomerDashboardData {
       salesSummary: CustomerSalesSummary.fromJson(salesMap),
       arSummary: CustomerArSummary.fromJson(arMap),
       recentOrders: orders,
+      recentDeposits: deps,
+      todayOutletReceipt: rawTodayReceipt is Map
+          ? OutletCombinedReceiptData.fromJson(
+              Map<String, dynamic>.from(rawTodayReceipt),
+            )
+          : null,
       activeCheckin: rawCheckin is Map
           ? ActiveCheckinInfo.fromJson(Map<String, dynamic>.from(rawCheckin))
           : null,
@@ -991,8 +1202,65 @@ class SoSubmitResult {
   }
 }
 
+class SalesHistoryOutletDeposit {
+  final int id;
+  final int customerId;
+  final String docNumber;
+  final String depositType; // LA | FINPAY
+  final String depositDate;
+  final String depositDateLabel;
+  final String depositTime;
+  final int amount;
+  final String nomorRs;
+  final String digiposId;
+  final String? notes;
+  final String status;
+  final String customerName;
+  final String customerCode;
+  final String customerAddress;
+
+  const SalesHistoryOutletDeposit({
+    required this.id,
+    required this.customerId,
+    required this.docNumber,
+    required this.depositType,
+    required this.depositDate,
+    required this.depositDateLabel,
+    required this.depositTime,
+    required this.amount,
+    this.nomorRs = '',
+    this.digiposId = '',
+    this.notes,
+    this.status = 'CONFIRMED',
+    required this.customerName,
+    required this.customerCode,
+    this.customerAddress = '-',
+  });
+
+  factory SalesHistoryOutletDeposit.fromJson(Map<String, dynamic> json) {
+    return SalesHistoryOutletDeposit(
+      id: _asInt(json['id']),
+      customerId: _asInt(json['customer_id']),
+      docNumber: (json['doc_number'] ?? '-').toString(),
+      depositType: (json['deposit_type'] ?? 'LA').toString().toUpperCase(),
+      depositDate: (json['deposit_date'] ?? '').toString(),
+      depositDateLabel: (json['deposit_date_label'] ?? '-').toString(),
+      depositTime: (json['deposit_time'] ?? '-').toString(),
+      amount: _asInt(json['amount']),
+      nomorRs: (json['nomor_rs'] ?? '').toString(),
+      digiposId: (json['digipos_id'] ?? '').toString(),
+      notes: json['notes']?.toString(),
+      status: (json['status'] ?? 'CONFIRMED').toString(),
+      customerName: (json['customer_name'] ?? '-').toString(),
+      customerCode: (json['customer_code'] ?? '-').toString(),
+      customerAddress: (json['customer_address'] ?? '-').toString(),
+    );
+  }
+}
+
 class SalesHistoryOrder {
   final int id;
+  final int customerId;
   final String docNumber;
   final String orderDate;
   final String orderDateLabel;
@@ -1010,6 +1278,7 @@ class SalesHistoryOrder {
 
   const SalesHistoryOrder({
     required this.id,
+    this.customerId = 0,
     required this.docNumber,
     required this.orderDate,
     required this.orderDateLabel,
@@ -1048,6 +1317,7 @@ class SalesHistoryOrder {
 
     return SalesHistoryOrder(
       id: _asInt(json['id']),
+      customerId: _asInt(json['customer_id']),
       docNumber: (json['doc_number'] ?? '-').toString(),
       orderDate: (json['order_date'] ?? '').toString(),
       orderDateLabel: (json['order_date_label'] ?? '-').toString(),
@@ -1080,6 +1350,7 @@ class SalesHistoryResponse {
   final List<SoProductTypeOption> productTypes;
   final MobilePrintConfig printConfig;
   final List<SalesHistoryOrder> orders;
+  final List<SalesHistoryOutletDeposit> outletDeposits;
 
   const SalesHistoryResponse({
     required this.preset,
@@ -1095,6 +1366,7 @@ class SalesHistoryResponse {
     required this.productTypes,
     this.printConfig = const MobilePrintConfig(),
     required this.orders,
+    this.outletDeposits = const [],
   });
 
   factory SalesHistoryResponse.fromJson(Map<String, dynamic> data) {
@@ -1125,6 +1397,18 @@ class SalesHistoryResponse {
               .toList()
         : const <SalesHistoryOrder>[];
 
+    final rawOutletDeps = data['outlet_deposits'];
+    final outletDeps = rawOutletDeps is List
+        ? rawOutletDeps
+              .whereType<Map>()
+              .map(
+                (e) => SalesHistoryOutletDeposit.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList()
+        : const <SalesHistoryOutletDeposit>[];
+
     return SalesHistoryResponse(
       preset: (filter['preset'] ?? 'today').toString(),
       startDate: (filter['start_date'] ?? '').toString(),
@@ -1143,6 +1427,7 @@ class SalesHistoryResponse {
             )
           : const MobilePrintConfig(),
       orders: orders,
+      outletDeposits: outletDeps,
     );
   }
 }
@@ -1277,6 +1562,8 @@ class DepositSubmitResult {
   final String? externalRef;
   final SoReceiptMeta receiptMeta;
   final MobilePrintConfig printConfig;
+  final List<DepositSubmitResult> createdDeposits;
+  final OutletCombinedReceiptData? combinedReceipt;
 
   const DepositSubmitResult({
     required this.depositId,
@@ -1302,6 +1589,8 @@ class DepositSubmitResult {
     this.externalRef,
     this.receiptMeta = const SoReceiptMeta(),
     this.printConfig = const MobilePrintConfig(),
+    this.createdDeposits = const [],
+    this.combinedReceipt,
   });
 
   factory DepositSubmitResult.fromJson(Map<String, dynamic> data) {
@@ -1313,6 +1602,18 @@ class DepositSubmitResult {
     final printCfg = rawPrint is Map
         ? MobilePrintConfig.fromJson(Map<String, dynamic>.from(rawPrint))
         : const MobilePrintConfig();
+    final rawList = data['deposits'];
+    final list = rawList is List
+        ? rawList
+              .whereType<Map>()
+              .map(
+                (e) => DepositSubmitResult.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .toList()
+        : const <DepositSubmitResult>[];
+    final rawCombined = data['combined_receipt'];
 
     return DepositSubmitResult(
       depositId: _asInt(data['deposit_id']),
@@ -1338,6 +1639,12 @@ class DepositSubmitResult {
       externalRef: data['external_ref']?.toString(),
       receiptMeta: meta,
       printConfig: printCfg,
+      createdDeposits: list,
+      combinedReceipt: rawCombined is Map
+          ? OutletCombinedReceiptData.fromJson(
+              Map<String, dynamic>.from(rawCombined),
+            )
+          : null,
     );
   }
 }

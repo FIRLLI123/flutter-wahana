@@ -749,6 +749,115 @@ class ThermalPrinterService {
     buf.writeln('==============================');
     return buf.toString();
   }
+
+  /// Bangun bytes ESC/POS untuk Struk Gabungan Per Outlet (Barang Fisik + Deposit LA/Finpay)
+  /// agar pemilik outlet langsung melihat total yang harus dibayar dalam 1 struk.
+  static Uint8List buildOutletCombinedEscPosBytes(
+    OutletCombinedReceiptData data, {
+    int paperWidthMm = 58,
+  }) {
+    final int cols = paperWidthMm == 80 ? 48 : 32;
+    final _EscPosWriter w = _EscPosWriter(cols);
+    w.init();
+    w.alignCenter();
+    w.bold(true);
+    w.doubleHeight(true);
+    w.writeln('PT WAHANA PUTRA YUDHA');
+    w.doubleHeight(false);
+    w.writeln('STRUK TAGIHAN OUTLET');
+    w.bold(false);
+    if (data.tapName.isNotEmpty && data.tapName != '-') {
+      w.writeln('TAP ${_sanitizeAscii(data.tapName)}');
+    }
+    w.divider('=');
+
+    w.alignLeft();
+    w.keyValue('Tanggal', data.dateLabel);
+    w.keyValue('Outlet', '${data.customerName} (${data.customerCode})');
+    w.keyValue('Sales', '${data.salesName} (${data.salesCode})');
+
+    if (data.physicalItems.isNotEmpty) {
+      w.divider('-');
+      w.bold(true);
+      w.writeln('BARANG FISIK');
+      w.bold(false);
+      for (final it in data.physicalItems) {
+        w.writeln(_sanitizeAscii(it.name));
+        w.twoColumns(
+          ' ${it.quantity} ${it.uom} x ${_rp(it.unitPrice)}',
+          _rp(it.subtotal),
+        );
+      }
+      w.twoColumns('Subtotal Fisik (${data.totalPhysicalQty} pcs)', _rp(data.physicalTotal));
+    }
+
+    if (data.deposits.isNotEmpty) {
+      w.divider('-');
+      w.bold(true);
+      w.writeln('DEPOSIT (LA / FINPAY)');
+      w.bold(false);
+      for (final dep in data.deposits) {
+        final String label = 'Deposit ${dep.depositType}';
+        w.twoColumns(label, _rp(dep.amount));
+        final String ref = dep.nomorRs.isNotEmpty
+            ? 'RS: ${dep.nomorRs}'
+            : (dep.digiposId.isNotEmpty ? 'Digipos: ${dep.digiposId}' : dep.docNumber);
+        w.writeln(' ${_sanitizeAscii(ref)}');
+      }
+      w.twoColumns('Subtotal Deposit', _rp(data.depositTotal));
+    }
+
+    w.divider('=');
+    w.bold(true);
+    w.doubleHeight(true);
+    w.twoColumns('TOTAL BAYAR', _rp(data.grandTotal));
+    w.doubleHeight(false);
+    w.bold(false);
+    w.divider('=');
+
+    w.alignCenter();
+    w.writeln('Simpan struk ini sebagai');
+    w.writeln('bukti transaksi resmi.');
+    w.writeln('Velo Force • Velo Dash');
+    w.feed(4);
+    return w.toBytes();
+  }
+
+  /// Format teks berbagi (WhatsApp/Share) untuk Struk Gabungan Outlet (Fisik + Deposit).
+  static String buildOutletCombinedShareText(OutletCombinedReceiptData data) {
+    final buf = StringBuffer();
+    buf.writeln('*PT. WAHANA PUTRA YUDHA*');
+    buf.writeln('*STRUK TAGIHAN OUTLET*');
+    buf.writeln('==============================');
+    buf.writeln('Tanggal : ${data.dateLabel}');
+    buf.writeln('Outlet  : ${data.customerName} (${data.customerCode})');
+    buf.writeln('Sales   : ${data.salesName} (${data.salesCode})');
+    if (data.physicalItems.isNotEmpty) {
+      buf.writeln('------------------------------');
+      buf.writeln('*BARANG FISIK*');
+      for (final it in data.physicalItems) {
+        buf.writeln(
+          '- ${it.name} (${it.quantity} ${it.uom} x ${_rp(it.unitPrice)}) = ${_rp(it.subtotal)}',
+        );
+      }
+      buf.writeln('Subtotal Fisik : ${_rp(data.physicalTotal)}');
+    }
+    if (data.deposits.isNotEmpty) {
+      buf.writeln('------------------------------');
+      buf.writeln('*DEPOSIT (LA / FINPAY)*');
+      for (final dep in data.deposits) {
+        final String ref = dep.nomorRs.isNotEmpty
+            ? ' [RS: ${dep.nomorRs}]'
+            : (dep.digiposId.isNotEmpty ? ' [Digipos: ${dep.digiposId}]' : '');
+        buf.writeln('- Deposit ${dep.depositType}$ref = ${_rp(dep.amount)}');
+      }
+      buf.writeln('Subtotal Deposit : ${_rp(data.depositTotal)}');
+    }
+    buf.writeln('==============================');
+    buf.writeln('*TOTAL BAYAR OUTLET : ${_rp(data.grandTotal)}*');
+    buf.writeln('==============================');
+    return buf.toString();
+  }
 }
 
 class _EscPosWriter {
