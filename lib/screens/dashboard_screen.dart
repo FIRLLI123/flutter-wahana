@@ -13,6 +13,7 @@ import '../theme/wahana_colors.dart';
 import '../widgets/dashboard_home_components.dart';
 import '../widgets/dots_loading_view.dart';
 import '../widgets/force_update_dialog.dart';
+import '../widgets/mobile_scope_filter.dart';
 import '../widgets/glass_tab_bar.dart';
 import '../widgets/gradient_tile_menu_icon.dart';
 import '../widgets/neu_box.dart';
@@ -78,6 +79,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _appResumed = true;
   int _homePlayTrigger = 0;
   int _statsPlayTrigger = 0;
+
+  // State Filter Cakupan (khusus GM / BM / SPV; SALES tidak tampil)
+  MobileScopeFiltersData? _scopeFilters;
+  MobileScopeSelection _scopeSelection = const MobileScopeSelection();
+  bool _loadingScopeRefresh = false;
 
   // State Tab 1: Statistik Dinamis
   String _statsPeriod = '7D'; // 7D | THIS_MONTH | LAST_MONTH
@@ -347,7 +353,20 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     try {
-      final MeSyncResult sync = await ApiClient.fetchMeWithMenus(token);
+      final MeSyncResult sync = await ApiClient.fetchMeWithMenus(
+        token,
+        clusterId: _scopeSelection.clusterId,
+        tapId: _scopeSelection.tapId,
+        salesId: _scopeSelection.salesId,
+      );
+      if (_scopeFilters == null) {
+        try {
+          final sf = await ApiClient.fetchScopeFilters(token);
+          if (mounted) {
+            _scopeFilters = sf;
+          }
+        } catch (_) {}
+      }
       if (!mounted) return false;
       final DashboardSummary resolvedSummary = sync.dashboard ??
           DashboardSummary(
@@ -946,6 +965,21 @@ class _DashboardScreenState extends State<DashboardScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // 0. Scope Filter Pill (1 baris tipis, KHUSUS GM / BM / SPV; SALES tidak tampil)
+        if (_scopeFilters != null && _scopeFilters!.canFilter)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18.0, 10.0, 18.0, 0.0),
+            child: MobileScopeFilterPill(
+              filters: _scopeFilters!,
+              selection: _scopeSelection,
+              loading: _loadingScopeRefresh,
+              onTap: _openDashboardScopeSheet,
+              onClear: _scopeSelection.hasAnyFilter
+                  ? () => _applyDashboardScope(const MobileScopeSelection())
+                  : null,
+            ),
+          ),
+
         // 1. Kartu Penjualan Hari Ini
         Padding(
           padding: const EdgeInsets.fromLTRB(18.0, 12.0, 18.0, 0.0),
@@ -1604,11 +1638,38 @@ class _DashboardScreenState extends State<DashboardScreen>
     unawaited(_refreshFromServer(silent: true));
   }
 
+  Future<void> _openDashboardScopeSheet() async {
+    final filters = _scopeFilters;
+    if (filters == null || !filters.canFilter) return;
+    final picked = await showMobileScopeFilterSheet(
+      context,
+      filters: filters,
+      current: _scopeSelection,
+    );
+    if (!mounted || picked == null) return;
+    await _applyDashboardScope(picked);
+  }
+
+  Future<void> _applyDashboardScope(MobileScopeSelection next) async {
+    setState(() {
+      _scopeSelection = next;
+      _loadingScopeRefresh = true;
+    });
+    await _refreshFromServer(silent: true);
+    if (!mounted) return;
+    setState(() {
+      _loadingScopeRefresh = false;
+    });
+  }
+
   Future<void> _openSalesHistory() async {
     await Navigator.of(context).push<void>(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, __, ___) => const SalesHistoryScreen(),
+        pageBuilder: (_, __, ___) => SalesHistoryScreen(
+          initialScopeFilters: _scopeFilters,
+          initialScopeSelection: _scopeSelection,
+        ),
         transitionsBuilder: (_, anim, __, child) {
           final curved =
               CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);

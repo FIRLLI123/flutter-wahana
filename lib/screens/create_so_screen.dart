@@ -51,6 +51,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
 
   SoCatalogResponse? _catalog;
   int? _selectedProgramId;
+  int? _selectedSoDescriptionId;
   String _selectedTypeFilter = 'ALL'; // ALL | PERDANA | VOUCHER | MODEM
   String _searchQuery = '';
 
@@ -88,6 +89,191 @@ class _CreateSoScreenState extends State<CreateSoScreen>
 
   GlobalKey _tileKeyFor(int productId) {
     return _productTileKeys.putIfAbsent(productId, () => GlobalKey());
+  }
+
+  SoDescriptionOption? get _selectedSoDescription {
+    final cat = _catalog;
+    final did = _selectedSoDescriptionId;
+    if (cat == null || did == null) return null;
+    for (final d in cat.soDescriptions) {
+      if (d.id == did) return d;
+    }
+    return null;
+  }
+
+  Future<void> _openSoDescriptionPicker(List<SoDescriptionOption> options) async {
+    if (options.isEmpty) {
+      _showToast('Master Deskripsi SO belum tersedia untuk cluster Anda.');
+      return;
+    }
+    String query = '';
+    final chosen = await showModalBottomSheet<SoDescriptionOption>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final q = query.trim().toLowerCase();
+            final filtered = q.isEmpty
+                ? options
+                : options
+                      .where(
+                        (d) =>
+                            d.name.toLowerCase().contains(q) ||
+                            d.code.toLowerCase().contains(q),
+                      )
+                      .toList();
+            return SafeArea(
+              child: Container(
+                height: MediaQuery.of(ctx).size.height * 0.68,
+                decoration: const BoxDecoration(
+                  color: WahanaColors.bg,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(24.0)),
+                ),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 10.0),
+                    Container(
+                      width: 40.0,
+                      height: 4.0,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(999.0),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16.0, 12.0, 16.0, 8.0),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Pilih Deskripsi SO *',
+                              style: TextStyle(
+                                fontSize: 15.0,
+                                fontWeight: FontWeight.w800,
+                                color: WahanaColors.ink,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            icon: const Icon(Icons.close_rounded, size: 20.0),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                      child: NeuBox(
+                        style: NeuStyle.inset,
+                        radius: 14.0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12.0,
+                          vertical: 2.0,
+                        ),
+                        child: TextField(
+                          autofocus: true,
+                          onChanged: (val) => setModalState(() => query = val),
+                          style: const TextStyle(
+                            fontSize: 13.0,
+                            color: WahanaColors.ink,
+                          ),
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            icon: Icon(
+                              Icons.search_rounded,
+                              size: 18.0,
+                              color: WahanaColors.textSecondary,
+                            ),
+                            hintText: 'Ketik untuk cari deskripsi SO…',
+                            hintStyle: TextStyle(
+                              fontSize: 12.5,
+                              color: WahanaColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10.0),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? const Center(
+                              child: Text(
+                                'Deskripsi SO tidak ditemukan.',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: WahanaColors.textSecondary,
+                                ),
+                              ),
+                            )
+                          : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16.0, 4.0, 16.0, 20.0),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 8.0),
+                              itemBuilder: (_, idx) {
+                                final item = filtered[idx];
+                                final isSelected = item.id == _selectedSoDescriptionId;
+                                return GestureDetector(
+                                  onTap: () => Navigator.of(ctx).pop(item),
+                                  child: NeuBox(
+                                    style: isSelected ? NeuStyle.inset : NeuStyle.raised,
+                                    radius: 14.0,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14.0,
+                                      vertical: 12.0,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                item.name,
+                                                style: TextStyle(
+                                                  fontSize: 13.0,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isSelected
+                                                      ? WahanaColors.maroon
+                                                      : WahanaColors.ink,
+                                                ),
+                                              ),
+                                              if (item.code.isNotEmpty)
+                                                Text(
+                                                  item.code,
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
+                                                    color: WahanaColors.textSecondary,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (isSelected)
+                                          const Icon(
+                                            Icons.check_circle_rounded,
+                                            size: 20.0,
+                                            color: WahanaColors.maroon,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (chosen != null && mounted) {
+      setState(() => _selectedSoDescriptionId = chosen.id);
+    }
   }
 
   SoProgramEvent? get _selectedProgram {
@@ -385,6 +571,12 @@ class _CreateSoScreenState extends State<CreateSoScreen>
       return;
     }
 
+    if (cat.soDescriptions.isNotEmpty && _selectedSoDescriptionId == null) {
+      _showToast('Deskripsi SO wajib dipilih terlebih dahulu.');
+      await _openSoDescriptionPicker(cat.soDescriptions);
+      return;
+    }
+
     final List<({int productId, int quantity})> payloadItems = [];
     for (final p in cat.products) {
       final int q = _cartQty[p.id] ?? 0;
@@ -438,6 +630,7 @@ class _CreateSoScreenState extends State<CreateSoScreen>
         customerId: widget.customer.id,
         checkinId: widget.checkin.id,
         programId: _selectedProgramId,
+        soDescriptionId: _selectedSoDescriptionId,
         notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
         items: payloadItems,
       );
@@ -2084,6 +2277,77 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                     items: entry.value,
                   ),
 
+                // 2b. Pilihan WAJIB Deskripsi SO (Searchable Bottom Sheet)
+                GestureDetector(
+                  onTap: () => _openSoDescriptionPicker(cat.soDescriptions),
+                  child: NeuBox(
+                    style: NeuStyle.raised,
+                    radius: 16.0,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14.0,
+                      vertical: 12.0,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34.0,
+                          height: 34.0,
+                          decoration: BoxDecoration(
+                            color: _selectedSoDescription != null
+                                ? WahanaColors.maroon.withValues(alpha: 0.12)
+                                : const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(10.0),
+                          ),
+                          child: Icon(
+                            Icons.label_important_outline_rounded,
+                            size: 18.0,
+                            color: _selectedSoDescription != null
+                                ? WahanaColors.maroon
+                                : const Color(0xFFB45309),
+                          ),
+                        ),
+                        const SizedBox(width: 10.0),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Deskripsi SO *',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: WahanaColors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2.0),
+                              Text(
+                                _selectedSoDescription?.name ??
+                                    'Ketuk untuk cari & pilih Deskripsi SO…',
+                                style: TextStyle(
+                                  fontSize: 13.0,
+                                  fontWeight: _selectedSoDescription != null
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _selectedSoDescription != null
+                                      ? WahanaColors.ink
+                                      : WahanaColors.textSecondary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 20.0,
+                          color: WahanaColors.textSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
                 // 3. Catatan Tambahan (Opsional)
                 NeuBox(
                   style: NeuStyle.inset,
@@ -2141,6 +2405,13 @@ class _CreateSoScreenState extends State<CreateSoScreen>
                         statusText:
                             overCredit ? 'Melebihi Plafon' : 'Mencukupi',
                         ok: !overCredit,
+                      ),
+                      const SizedBox(height: 6.0),
+                      _buildValidationCheckRow(
+                        label: 'Deskripsi SO (Wajib)',
+                        statusText: _selectedSoDescription?.name ??
+                            (cat.soDescriptions.isEmpty ? 'Belum diset' : 'Belum dipilih'),
+                        ok: _selectedSoDescription != null || cat.soDescriptions.isEmpty,
                       ),
                       const SizedBox(height: 6.0),
                       _buildValidationCheckRow(

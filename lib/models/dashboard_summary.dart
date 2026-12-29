@@ -103,6 +103,8 @@ class RecentTransactionItem {
   final String paymentMethod;
   final String time;
   final int amount;
+  final String salesName;
+  final String customerName;
 
   const RecentTransactionItem({
     required this.id,
@@ -113,6 +115,8 @@ class RecentTransactionItem {
     required this.paymentMethod,
     required this.time,
     required this.amount,
+    this.salesName = '',
+    this.customerName = '',
   });
 
   String get formattedSummary {
@@ -132,6 +136,8 @@ class RecentTransactionItem {
         'payment_method': paymentMethod,
         'time': time,
         'amount': amount,
+        'sales_name': salesName,
+        'customer_name': customerName,
       };
 
   factory RecentTransactionItem.fromMap(Map<dynamic, dynamic> map) {
@@ -144,6 +150,8 @@ class RecentTransactionItem {
       paymentMethod: (map['payment_method'] ?? 'Tunai').toString(),
       time: (map['time'] ?? '-').toString(),
       amount: _toInt(map['amount']),
+      salesName: (map['sales_name'] ?? '').toString(),
+      customerName: (map['customer_name'] ?? '').toString(),
     );
   }
 }

@@ -7,6 +7,7 @@ import '../models/order_flow_models.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/wahana_colors.dart';
 import '../widgets/dots_loading_view.dart';
+import '../widgets/mobile_scope_filter.dart';
 import '../widgets/neu_box.dart';
 import '../widgets/outlet_combined_receipt_sheet.dart';
 import '../widgets/printer_settings_sheet.dart';
@@ -16,7 +17,14 @@ import 'login_screen.dart';
 import 'so_receipt_preview_screen.dart';
 
 class SalesHistoryScreen extends StatefulWidget {
-  const SalesHistoryScreen({super.key});
+  final MobileScopeFiltersData? initialScopeFilters;
+  final MobileScopeSelection? initialScopeSelection;
+
+  const SalesHistoryScreen({
+    super.key,
+    this.initialScopeFilters,
+    this.initialScopeSelection,
+  });
 
   @override
   State<SalesHistoryScreen> createState() => _SalesHistoryScreenState();
@@ -28,6 +36,10 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
   bool _loading = true;
   String? _error;
   SalesHistoryResponse? _data;
+
+  // Scope Filter (GM / BM / SPV; otomatis terbawa dari Dashboard)
+  MobileScopeFiltersData? _scopeFilters;
+  MobileScopeSelection _scopeSelection = const MobileScopeSelection();
 
   // Mode switcher: 'FISIK' | 'DEPOSIT'
   String _historyMode = 'FISIK';
@@ -46,6 +58,8 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    _scopeFilters = widget.initialScopeFilters;
+    _scopeSelection = widget.initialScopeSelection ?? const MobileScopeSelection();
     _fetchHistory();
   }
 
@@ -86,6 +100,14 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     }
 
     try {
+      if (_scopeFilters == null) {
+        try {
+          final sf = await ApiClient.fetchScopeFilters(token);
+          if (mounted) {
+            _scopeFilters = sf;
+          }
+        } catch (_) {}
+      }
       final res = await ApiClient.fetchOrderHistory(
         token: token,
         preset: _preset,
@@ -95,6 +117,9 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
         endDate: _preset == 'custom' && _customEnd != null
             ? _fmtDateParam(_customEnd!)
             : null,
+        clusterId: _scopeSelection.clusterId,
+        tapId: _scopeSelection.tapId,
+        salesId: _scopeSelection.salesId,
       );
       if (!mounted) return;
       setState(() {
@@ -321,6 +346,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
         final matchOrder = ord.docNumber.toLowerCase().contains(q) ||
             ord.customerName.toLowerCase().contains(q) ||
             ord.customerCode.toLowerCase().contains(q) ||
+            ord.salesName.toLowerCase().contains(q) ||
             ord.items.any((it) =>
                 it.name.toLowerCase().contains(q) ||
                 it.sku.toLowerCase().contains(q));
@@ -786,6 +812,35 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                 ],
               ),
             ),
+
+            // Scope Filter Pill (khusus GM / BM / SPV; otomatis terbawa dari Dashboard)
+            if (_scopeFilters != null && _scopeFilters!.canFilter)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12.0, 2.0, 12.0, 6.0),
+                child: MobileScopeFilterPill(
+                  filters: _scopeFilters!,
+                  selection: _scopeSelection,
+                  loading: _loading,
+                  onTap: () async {
+                    final picked = await showMobileScopeFilterSheet(
+                      context,
+                      filters: _scopeFilters!,
+                      current: _scopeSelection,
+                    );
+                    if (!mounted || picked == null) return;
+                    setState(() => _scopeSelection = picked);
+                    _fetchHistory();
+                  },
+                  onClear: _scopeSelection.hasAnyFilter
+                      ? () {
+                          setState(
+                            () => _scopeSelection = const MobileScopeSelection(),
+                          );
+                          _fetchHistory();
+                        }
+                      : null,
+                ),
+              ),
 
             // 1 Field Filter Periode Tanggal (Murni Penjualan SO Fisik — tanpa Deposit)
             Padding(
@@ -1641,6 +1696,20 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                           color: WahanaColors.textSecondary,
                         ),
                       ),
+                      if (_scopeFilters?.canFilter == true &&
+                          ord.salesName.isNotEmpty) ...[
+                        const SizedBox(height: 2.0),
+                        Text(
+                          'Sales: ${ord.salesName}${ord.tapName.isNotEmpty ? ' • ${ord.tapName}' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: WahanaColors.ink,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

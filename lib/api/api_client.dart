@@ -17,6 +17,7 @@ import '../models/stock_mutation_models.dart';
 import '../services/app_update_service.dart';
 import '../services/device_info_service.dart';
 import '../widgets/force_update_dialog.dart';
+import '../widgets/mobile_scope_filter.dart';
 import '../models/visit_models.dart';
 import 'session_manager.dart';
 
@@ -288,13 +289,25 @@ class ApiClient {
     return sync.profile;
   }
 
-  static Future<MeSyncResult> fetchMeWithMenus(String token) async {
+  static Future<MeSyncResult> fetchMeWithMenus(
+    String token, {
+    int? clusterId,
+    int? tapId,
+    int? salesId,
+  }) async {
     try {
       final device = await DeviceInfoService.getIdentity();
       final bool sendSync = DeviceInfoService.needsAutoSync(device);
+      final Map<String, String> qp = {};
+      if (clusterId != null) qp['cluster_id'] = '$clusterId';
+      if (tapId != null) qp['tap_id'] = '$tapId';
+      if (salesId != null) qp['sales_id'] = '$salesId';
+      final String path = qp.isEmpty
+          ? '/api/mobile/me'
+          : '/api/mobile/me?${Uri(queryParameters: qp).query}';
       final res = await _sendRequest(
         method: 'GET',
-        path: '/api/mobile/me',
+        path: path,
         token: token,
         extraHeaders: sendSync ? device.toSyncHeaders() : null,
       );
@@ -625,6 +638,7 @@ class ApiClient {
     required int customerId,
     required int checkinId,
     int? programId,
+    int? soDescriptionId,
     String? notes,
     required List<({int productId, int quantity})> items,
   }) async {
@@ -637,6 +651,7 @@ class ApiClient {
           'customer_id': customerId,
           'checkin_id': checkinId,
           'program_id': programId,
+          'so_description_id': soDescriptionId,
           'notes': notes,
           'items': items
               .map((it) => {
@@ -1113,11 +1128,24 @@ class ApiClient {
     );
   }
 
+  static Future<MobileScopeFiltersData> fetchScopeFilters(String token) async {
+    final jsonMap = await _authorizedGetJson(
+      path: '/api/mobile/scope-filters',
+      token: token,
+    );
+    final data =
+        (jsonMap['data'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return MobileScopeFiltersData.fromJson(data);
+  }
+
   static Future<SalesHistoryResponse> fetchOrderHistory({
     required String token,
     required String preset,
     String? startDate,
     String? endDate,
+    int? clusterId,
+    int? tapId,
+    int? salesId,
   }) async {
     final Map<String, String> qp = {'preset': preset};
     if (startDate != null && startDate.isNotEmpty) {
@@ -1125,6 +1153,15 @@ class ApiClient {
     }
     if (endDate != null && endDate.isNotEmpty) {
       qp['end_date'] = endDate;
+    }
+    if (clusterId != null) {
+      qp['cluster_id'] = '$clusterId';
+    }
+    if (tapId != null) {
+      qp['tap_id'] = '$tapId';
+    }
+    if (salesId != null) {
+      qp['sales_id'] = '$salesId';
     }
     final String query = Uri(queryParameters: qp).query;
     final jsonMap = await _authorizedGetJson(

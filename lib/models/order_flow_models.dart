@@ -942,6 +942,29 @@ class SoProgramEvent {
   }
 }
 
+class SoDescriptionOption {
+  final int id;
+  final int clusterId;
+  final String code;
+  final String name;
+
+  const SoDescriptionOption({
+    required this.id,
+    required this.clusterId,
+    required this.code,
+    required this.name,
+  });
+
+  factory SoDescriptionOption.fromJson(Map<String, dynamic> j) {
+    return SoDescriptionOption(
+      id: _asInt(j['id']),
+      clusterId: _asInt(j['cluster_id']),
+      code: (j['code'] ?? '').toString(),
+      name: (j['name'] ?? '').toString(),
+    );
+  }
+}
+
 class SoCatalogResponse {
   final SoWarehouseInfo warehouse;
   final SoCutoffInfo cutoff;
@@ -949,6 +972,7 @@ class SoCatalogResponse {
   final List<SoProductTypeOption> productTypes;
   final List<SoProductItem> products;
   final List<SoProgramEvent> programs;
+  final List<SoDescriptionOption> soDescriptions;
 
   const SoCatalogResponse({
     required this.warehouse,
@@ -957,6 +981,7 @@ class SoCatalogResponse {
     this.productTypes = const [],
     required this.products,
     required this.programs,
+    this.soDescriptions = const [],
   });
 
   factory SoCatalogResponse.fromJson(Map<String, dynamic> data) {
@@ -994,6 +1019,17 @@ class SoCatalogResponse {
               .toList()
         : const <SoProgramEvent>[];
 
+    final rawSoDescriptions = data['so_descriptions'];
+    final soDescriptions = rawSoDescriptions is List
+        ? rawSoDescriptions
+              .whereType<Map>()
+              .map(
+                (e) =>
+                    SoDescriptionOption.fromJson(Map<String, dynamic>.from(e)),
+              )
+              .toList()
+        : const <SoDescriptionOption>[];
+
     return SoCatalogResponse(
       warehouse: SoWarehouseInfo.fromJson(whMap),
       cutoff: SoCutoffInfo.fromJson(cutMap),
@@ -1001,6 +1037,7 @@ class SoCatalogResponse {
       productTypes: productTypes,
       products: products,
       programs: programs,
+      soDescriptions: soDescriptions,
     );
   }
 }
@@ -1268,6 +1305,8 @@ class SalesHistoryOrder {
   final String status;
   final String customerName;
   final String customerCode;
+  final String salesName;
+  final String tapName;
   final String? programName;
   final String? notes;
   final int totalQty;
@@ -1286,6 +1325,8 @@ class SalesHistoryOrder {
     required this.status,
     required this.customerName,
     required this.customerCode,
+    this.salesName = '',
+    this.tapName = '',
     this.programName,
     this.notes,
     required this.totalQty,
@@ -1325,6 +1366,8 @@ class SalesHistoryOrder {
       status: (json['status'] ?? 'APPROVED').toString(),
       customerName: (json['customer_name'] ?? '-').toString(),
       customerCode: (json['customer_code'] ?? '-').toString(),
+      salesName: (json['sales_name'] ?? '').toString(),
+      tapName: (json['tap_name'] ?? '').toString(),
       programName: json['program_name']?.toString(),
       notes: json['notes']?.toString(),
       totalQty: _asInt(json['total_qty']),
