@@ -390,7 +390,9 @@ class CustomerRecentDeposit {
     return CustomerRecentDeposit(
       id: _asInt(json['id']),
       docNumber: (json['doc_number'] ?? '-').toString(),
-      depositType: (json['deposit_type'] ?? 'LA').toString().toUpperCase(),
+      depositType: (json['deposit_type_label'] ?? json['deposit_type'] ?? 'LA')
+          .toString()
+          .toUpperCase(),
       depositDate: (json['deposit_date'] ?? '-').toString(),
       depositDateRaw: (json['deposit_date_raw'] ?? '').toString(),
       amount: _asInt(json['amount']),
@@ -456,7 +458,9 @@ class OutletReceiptDepositLine {
     return OutletReceiptDepositLine(
       id: _asInt(json['id']),
       docNumber: (json['doc_number'] ?? '-').toString(),
-      depositType: (json['deposit_type'] ?? 'LA').toString().toUpperCase(),
+      depositType: (json['deposit_type_label'] ?? json['deposit_type'] ?? 'LA')
+          .toString()
+          .toUpperCase(),
       amount: _asInt(json['amount']),
       nomorRs: (json['nomor_rs'] ?? '').toString(),
       digiposId: (json['digipos_id'] ?? '').toString(),
@@ -1279,7 +1283,9 @@ class SalesHistoryOutletDeposit {
       id: _asInt(json['id']),
       customerId: _asInt(json['customer_id']),
       docNumber: (json['doc_number'] ?? '-').toString(),
-      depositType: (json['deposit_type'] ?? 'LA').toString().toUpperCase(),
+      depositType: (json['deposit_type_label'] ?? json['deposit_type'] ?? 'LA')
+          .toString()
+          .toUpperCase(),
       depositDate: (json['deposit_date'] ?? '').toString(),
       depositDateLabel: (json['deposit_date_label'] ?? '-').toString(),
       depositTime: (json['deposit_time'] ?? '-').toString(),
@@ -1663,7 +1669,8 @@ class DepositSubmitResult {
       arId: _asInt(data['ar_id']),
       depositNumber: (data['deposit_number'] ?? '-').toString(),
       arNumber: (data['ar_number'] ?? '-').toString(),
-      depositType: (data['deposit_type'] ?? 'LA').toString(),
+      depositType: (data['deposit_type_label'] ?? data['deposit_type'] ?? 'LA')
+          .toString(),
       depositDate: (data['deposit_date'] ?? '-').toString(),
       depositTime: (data['deposit_time'] ?? '-').toString(),
       dueDate: (data['due_date'] ?? '-').toString(),
@@ -1736,7 +1743,8 @@ class DepositHistoryItem {
       id: _asInt(json['id']),
       docNumber: (json['doc_number'] ?? '-').toString(),
       arNumber: (json['ar_number'] ?? '-').toString(),
-      depositType: (json['deposit_type'] ?? 'LA').toString(),
+      depositType: (json['deposit_type_label'] ?? json['deposit_type'] ?? 'LA')
+          .toString(),
       depositDate: (json['deposit_date'] ?? '').toString(),
       depositDateLabel: (json['deposit_date_label'] ?? '-').toString(),
       depositTime: (json['deposit_time'] ?? '-').toString(),
@@ -2323,6 +2331,7 @@ class OutletRequestRecord {
   final String customerKtp;
   final String npwp;
   final String alamatNpwp;
+  final String hariPjp;
   final String provinsiName;
   final String kotaName;
   final String kecamatanName;
@@ -2351,6 +2360,7 @@ class OutletRequestRecord {
     this.customerKtp = '',
     this.npwp = '',
     this.alamatNpwp = '',
+    this.hariPjp = '',
     this.provinsiName = '',
     this.kotaName = '',
     this.kecamatanName = '',
@@ -2381,6 +2391,7 @@ class OutletRequestRecord {
       customerKtp: (json['customer_ktp'] ?? '').toString(),
       npwp: (json['npwp'] ?? '').toString(),
       alamatNpwp: (json['alamat_npwp'] ?? '').toString(),
+      hariPjp: (json['hari_pjp'] ?? '').toString(),
       provinsiName: (json['provinsi_name'] ?? '').toString(),
       kotaName: (json['kota_name'] ?? '').toString(),
       kecamatanName: (json['kecamatan_name'] ?? '').toString(),

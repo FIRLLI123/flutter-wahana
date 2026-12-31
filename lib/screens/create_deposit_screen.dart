@@ -31,7 +31,8 @@ class CreateDepositScreen extends StatefulWidget {
 
 class _CreateDepositScreenState extends State<CreateDepositScreen> {
   final TextEditingController _laCtrl = TextEditingController();
-  final TextEditingController _finpayCtrl = TextEditingController();
+  final TextEditingController _finpayRegCtrl = TextEditingController();
+  final TextEditingController _finpayStCtrl = TextEditingController();
   final TextEditingController _notesCtrl = TextEditingController();
 
   bool _loading = true;
@@ -40,7 +41,8 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
   DepositInitData? _initData;
 
   int _laAmount = 0;
-  int _finpayAmount = 0;
+  int _finpayRegAmount = 0;
+  int _finpayStAmount = 0;
 
   static const List<int> _quickAmounts = [100000, 250000, 500000, 1000000];
 
@@ -53,7 +55,8 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
   @override
   void dispose() {
     _laCtrl.dispose();
-    _finpayCtrl.dispose();
+    _finpayRegCtrl.dispose();
+    _finpayStCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
@@ -130,15 +133,23 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
     return '${val ~/ 1000}rb';
   }
 
-  void _setFieldAmount({required bool isLa, required int val}) {
+  TextEditingController _ctrlFor(String fieldKey) {
+    if (fieldKey == 'LA') return _laCtrl;
+    if (fieldKey == 'FINPAY_REG') return _finpayRegCtrl;
+    return _finpayStCtrl;
+  }
+
+  void _setFieldAmount({required String fieldKey, required int val}) {
     final safeVal = val < 0 ? 0 : val;
     final formatted = _formatNumberDots(safeVal);
-    final ctrl = isLa ? _laCtrl : _finpayCtrl;
+    final ctrl = _ctrlFor(fieldKey);
     setState(() {
-      if (isLa) {
+      if (fieldKey == 'LA') {
         _laAmount = safeVal;
+      } else if (fieldKey == 'FINPAY_REG') {
+        _finpayRegAmount = safeVal;
       } else {
-        _finpayAmount = safeVal;
+        _finpayStAmount = safeVal;
       }
     });
     ctrl.value = TextEditingValue(
@@ -147,16 +158,18 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
     );
   }
 
-  void _onFieldChanged({required bool isLa, required String raw}) {
+  void _onFieldChanged({required String fieldKey, required String raw}) {
     final digitsOnly = raw.replaceAll(RegExp(r'[^0-9]'), '');
     final parsed = int.tryParse(digitsOnly) ?? 0;
     final formatted = _formatNumberDots(parsed);
-    final ctrl = isLa ? _laCtrl : _finpayCtrl;
+    final ctrl = _ctrlFor(fieldKey);
     setState(() {
-      if (isLa) {
+      if (fieldKey == 'LA') {
         _laAmount = parsed;
+      } else if (fieldKey == 'FINPAY_REG') {
+        _finpayRegAmount = parsed;
       } else {
-        _finpayAmount = parsed;
+        _finpayStAmount = parsed;
       }
     });
     if (raw != formatted) {
@@ -189,8 +202,16 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
       );
   }
 
-  int get _docCount => (_laAmount > 0 ? 1 : 0) + (_finpayAmount > 0 ? 1 : 0);
-  int get _totalAmount => _laAmount + _finpayAmount;
+  List<String> get _activeLabels {
+    final list = <String>[];
+    if (_laAmount > 0) list.add('LA');
+    if (_finpayRegAmount > 0) list.add('Finpay REG');
+    if (_finpayStAmount > 0) list.add('Finpay ST');
+    return list;
+  }
+
+  int get _docCount => _activeLabels.length;
+  int get _totalAmount => _laAmount + _finpayRegAmount + _finpayStAmount;
   bool get _isCutoffClosed => _initData != null && !_initData!.cutoff.isOpen;
   bool _submitLock = false;
 
@@ -200,16 +221,20 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
       _showToast(_initData!.cutoff.reason ?? 'Jam order cluster sudah ditutup.');
       return;
     }
-    if (_laAmount <= 0 && _finpayAmount <= 0) {
-      _showToast('Isi minimal satu nominal Deposit (LA atau FINPAY).');
+    if (_laAmount <= 0 && _finpayRegAmount <= 0 && _finpayStAmount <= 0) {
+      _showToast('Isi minimal satu nominal Deposit (LA, Finpay REG, atau Finpay ST).');
       return;
     }
     if (_laAmount > 0 && _laAmount < 1000) {
       _showToast('Nominal Deposit LA minimal Rp 1.000.');
       return;
     }
-    if (_finpayAmount > 0 && _finpayAmount < 1000) {
-      _showToast('Nominal Deposit FINPAY minimal Rp 1.000.');
+    if (_finpayRegAmount > 0 && _finpayRegAmount < 1000) {
+      _showToast('Nominal Deposit Finpay REG minimal Rp 1.000.');
+      return;
+    }
+    if (_finpayStAmount > 0 && _finpayStAmount < 1000) {
+      _showToast('Nominal Deposit Finpay ST minimal Rp 1.000.');
       return;
     }
 
@@ -236,7 +261,8 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
         token: token,
         customerId: widget.customer.id,
         laAmount: _laAmount,
-        finpayAmount: _finpayAmount,
+        finpayRegAmount: _finpayRegAmount,
+        finpayStAmount: _finpayStAmount,
         checkinId: widget.checkin.id,
         notes: _notesCtrl.text.trim(),
       );
@@ -250,7 +276,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
 
       if (result.createdDeposits.length > 1 && result.combinedReceipt != null) {
         _showToast(
-          '2 Dokumen Deposit (LA & FINPAY) berhasil diterbitkan!',
+          '${result.createdDeposits.length} Dokumen Deposit berhasil diterbitkan!',
           isError: false,
         );
         await OutletCombinedReceiptSheet.show(
@@ -287,15 +313,14 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
   @override
   Widget build(BuildContext context) {
     final cust = widget.customer;
+    final activeLabels = _activeLabels;
     final String buttonLabel = _submitting
         ? 'Menyimpan...'
-        : (_docCount == 2
-              ? 'Simpan 2 Deposit (LA & FINPAY)'
-              : (_laAmount > 0
-                    ? 'Simpan Deposit LA'
-                    : (_finpayAmount > 0
-                          ? 'Simpan Deposit FINPAY'
-                          : 'Simpan Deposit')));
+        : (activeLabels.length > 1
+              ? 'Simpan ${activeLabels.length} Deposit (${activeLabels.join(' + ')})'
+              : (activeLabels.length == 1
+                    ? 'Simpan Deposit ${activeLabels.first}'
+                    : 'Simpan Deposit'));
 
     return PopScope(
       canPop: !_submitting,
@@ -436,7 +461,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 4),
                               child: Text(
-                                'Isi salah satu atau keduanya. Jika keduanya diisi, otomatis jadi 2 dokumen terpisah (LA & FINPAY).',
+                                'Isi salah satu atau beberapa. Masing-masing otomatis terbit dokumen terpisah (DLA / DFPREG / DFPST).',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: WahanaColors.textSecondary,
@@ -448,9 +473,9 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
 
                             // 2. Kartu Input Deposit LA (Biru)
                             _buildDepositInputCard(
-                              isLa: true,
+                              fieldKey: 'LA',
                               title: 'Deposit LA',
-                              subtitle: 'Saldo LinkAja / RS',
+                              subtitle: 'Saldo LinkAja / RS (DLA)',
                               accent: const Color(0xFF0284C7),
                               softBg: const Color(0xFFF0F9FF),
                               softBorder: const Color(0xFFBAE6FD),
@@ -460,16 +485,30 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
 
                             const SizedBox(height: 12),
 
-                            // 3. Kartu Input Deposit FINPAY (Ungu)
+                            // 3. Kartu Input Deposit Finpay REG (Ungu)
                             _buildDepositInputCard(
-                              isLa: false,
-                              title: 'Deposit FINPAY',
-                              subtitle: 'Saldo Finpay Outlet',
+                              fieldKey: 'FINPAY_REG',
+                              title: 'Deposit Finpay REG',
+                              subtitle: 'Saldo Finpay Reguler (DFPREG)',
                               accent: const Color(0xFF7C3AED),
                               softBg: const Color(0xFFF5F3FF),
                               softBorder: const Color(0xFFDDD6FE),
-                              controller: _finpayCtrl,
-                              currentAmount: _finpayAmount,
+                              controller: _finpayRegCtrl,
+                              currentAmount: _finpayRegAmount,
+                            ),
+
+                            const SizedBox(height: 12),
+
+                            // 4. Kartu Input Deposit Finpay ST (Fuchsia)
+                            _buildDepositInputCard(
+                              fieldKey: 'FINPAY_ST',
+                              title: 'Deposit Finpay ST',
+                              subtitle: 'Saldo Finpay ST (DFPST)',
+                              accent: const Color(0xFFC026D3),
+                              softBg: const Color(0xFFFDF4FF),
+                              softBorder: const Color(0xFFF5D0FE),
+                              controller: _finpayStCtrl,
+                              currentAmount: _finpayStAmount,
                             ),
 
                             const SizedBox(height: 12),
@@ -524,11 +563,9 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    _docCount == 2
-                                        ? '2 Dokumen (LA + FINPAY)'
-                                        : (_docCount == 1
-                                              ? '1 Dokumen (${_laAmount > 0 ? 'LA' : 'FINPAY'})'
-                                              : 'Belum ada nominal diisi'),
+                                    _docCount > 0
+                                        ? '$_docCount Dokumen (${activeLabels.join(' + ')})'
+                                        : 'Belum ada nominal diisi',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700,
@@ -598,11 +635,12 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
   }
 
   Widget _buildSubmittingOverlay() {
-    final String label = _docCount == 2
-        ? 'Menerbitkan 2 Dokumen Deposit (LA & FINPAY)...'
-        : (_laAmount > 0
-              ? 'Menerbitkan Dokumen Deposit LA...'
-              : 'Menerbitkan Dokumen Deposit FINPAY...');
+    final labels = _activeLabels;
+    final String label = labels.length > 1
+        ? 'Menerbitkan ${labels.length} Dokumen Deposit (${labels.join(' & ')})...'
+        : (labels.isNotEmpty
+              ? 'Menerbitkan Dokumen Deposit ${labels.first}...'
+              : 'Menerbitkan Dokumen Deposit...');
 
     return Positioned.fill(
       child: AbsorbPointer(
@@ -676,7 +714,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
   }
 
   Widget _buildDepositInputCard({
-    required bool isLa,
+    required String fieldKey,
     required String title,
     required String subtitle,
     required Color accent,
@@ -781,7 +819,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
                     enabled: !_submitting && !_isCutoffClosed,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (v) => _onFieldChanged(isLa: isLa, raw: v),
+                    onChanged: (v) => _onFieldChanged(fieldKey: fieldKey, raw: v),
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w800,
@@ -801,7 +839,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
                   IconButton(
                     onPressed: _submitting
                         ? null
-                        : () => _setFieldAmount(isLa: isLa, val: 0),
+                        : () => _setFieldAmount(fieldKey: fieldKey, val: 0),
                     icon: const Icon(
                       Icons.close_rounded,
                       size: 18,
@@ -826,7 +864,7 @@ class _CreateDepositScreenState extends State<CreateDepositScreen> {
                     onTap: (_submitting || _isCutoffClosed)
                         ? null
                         : () => _setFieldAmount(
-                              isLa: isLa,
+                              fieldKey: fieldKey,
                               val: currentAmount + _quickAmounts[i],
                             ),
                     child: Container(

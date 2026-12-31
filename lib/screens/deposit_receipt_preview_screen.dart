@@ -214,9 +214,12 @@ class _DepositReceiptPreviewScreenState
   @override
   Widget build(BuildContext context) {
     final r = widget.receipt;
-    final bool isFinpay = r.depositType.toUpperCase() == 'FINPAY';
-    final Color accentColor =
-        isFinpay ? const Color(0xFF7C3AED) : const Color(0xFF0284C7);
+    final String upperType = r.depositType.toUpperCase();
+    final bool isFinpaySt = upperType.contains('ST');
+    final bool isFinpay = upperType.startsWith('FINPAY');
+    final Color accentColor = isFinpaySt
+        ? const Color(0xFFC026D3)
+        : (isFinpay ? const Color(0xFF7C3AED) : const Color(0xFF0284C7));
     final bool hasPrinter = _printer.isConfigured;
 
     return Scaffold(

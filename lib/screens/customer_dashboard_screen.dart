@@ -1212,10 +1212,10 @@ class _CustomerDashboardScreenState extends State<CustomerDashboardScreen>
                             const SizedBox(width: 6.0),
                             _buildTagPill(
                               text: 'DEPOSIT ${dep.depositType}',
-                              bg: dep.depositType == 'FINPAY'
+                              bg: dep.depositType.startsWith('FINPAY')
                                   ? const Color(0x1A6D28D9)
                                   : const Color(0x1A0284C7),
-                              fg: dep.depositType == 'FINPAY'
+                              fg: dep.depositType.startsWith('FINPAY')
                                   ? const Color(0xFF6D28D9)
                                   : const Color(0xFF0369A1),
                             ),

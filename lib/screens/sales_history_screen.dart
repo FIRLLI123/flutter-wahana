@@ -1218,7 +1218,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
             )
           else
             ...filtered.map((dep) {
-              final bool isFinpay = dep.depositType == 'FINPAY';
+              final bool isFinpay = dep.depositType.startsWith('FINPAY');
               final Color badgeColor = isFinpay
                   ? const Color(0xFF7C3AED)
                   : const Color(0xFF0284C7);
@@ -1931,7 +1931,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     SalesHistoryResponse data,
     SalesHistoryOutletDeposit dep,
   ) {
-    final bool isFinpay = dep.depositType == 'FINPAY';
+    final bool isFinpay = dep.depositType.startsWith('FINPAY');
     final Color accent = isFinpay
         ? const Color(0xFF6D28D9)
         : const Color(0xFF0369A1);

@@ -711,15 +711,21 @@ class ApiClient {
     required String token,
     required int customerId,
     String? depositType,
+    String? finpaySubtype,
     int? amount,
     int? laAmount,
     int? finpayAmount,
+    int? finpayRegAmount,
+    int? finpayStAmount,
     int? checkinId,
     String? notes,
     String? externalRef,
   }) async {
     try {
-      final bool isCombined = laAmount != null || finpayAmount != null;
+      final bool isCombined = laAmount != null ||
+          finpayAmount != null ||
+          finpayRegAmount != null ||
+          finpayStAmount != null;
       final res = await _sendRequest(
         method: 'POST',
         path: '/api/mobile/deposits/submit',
@@ -728,9 +734,14 @@ class ApiClient {
           'customer_id': customerId,
           if (isCombined) ...{
             'la_amount': laAmount ?? 0,
-            'finpay_amount': finpayAmount ?? 0,
+            if (finpayRegAmount != null) 'finpay_reg_amount': finpayRegAmount,
+            if (finpayStAmount != null) 'finpay_st_amount': finpayStAmount,
+            if (finpayAmount != null && finpayRegAmount == null && finpayStAmount == null)
+              'finpay_amount': finpayAmount,
           } else ...{
             'deposit_type': depositType ?? 'LA',
+            if (finpaySubtype != null && finpaySubtype.isNotEmpty)
+              'finpay_subtype': finpaySubtype,
             'amount': amount ?? 0,
           },
           if (checkinId != null) 'checkin_id': checkinId,

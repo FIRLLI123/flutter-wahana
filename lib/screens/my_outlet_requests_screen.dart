@@ -382,6 +382,12 @@ class _MyOutletRequestsScreenState extends State<MyOutletRequestsScreen> {
                     const Color(0xFFFEF3C7),
                     const Color(0xFFB45309),
                   ),
+                if (r.hariPjp.isNotEmpty)
+                  _tag(
+                    'Usulan PJP: ${r.hariPjp}',
+                    const Color(0xFFE0E7FF),
+                    const Color(0xFF3730A3),
+                  ),
                 _tag(
                   'Diajukan: ${r.createdAtLabel}',
                   const Color(0xFFF8FAFC),

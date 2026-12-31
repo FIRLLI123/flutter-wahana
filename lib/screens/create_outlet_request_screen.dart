@@ -23,10 +23,20 @@ class _CreateOutletRequestScreenState extends State<CreateOutletRequestScreen> {
   final _formKey = GlobalKey<FormState>();
 
   // 1. Profil Toko
+  static const List<String> _pjpDays = <String>[
+    'SENIN',
+    'SELASA',
+    'RABU',
+    'KAMIS',
+    'JUMAT',
+    'SABTU',
+    'MINGGU',
+  ];
   final _nameCtrl = TextEditingController();
   final _nomorRsCtrl = TextEditingController();
   final _digiposIdCtrl = TextEditingController();
   bool _isDigipos = false;
+  String? _selectedHariPjp;
 
   // 2. Identitas Pemilik & Pajak
   final _picCtrl = TextEditingController();
@@ -254,6 +264,7 @@ class _CreateOutletRequestScreenState extends State<CreateOutletRequestScreen> {
           'customer_ktp': _ktpCtrl.text.trim(),
           'npwp': _npwpCtrl.text.trim(),
           'alamat_npwp': _alamatNpwpCtrl.text.trim(),
+          'hari_pjp': _selectedHariPjp ?? '',
           'provinsi_name': _selectedProvince!.name,
           'kota_name': _selectedCity!.name,
           'kecamatan_name': _selectedDistrict!.name,
@@ -479,6 +490,72 @@ class _CreateOutletRequestScreenState extends State<CreateOutletRequestScreen> {
                                 ],
                               ],
                             ),
+                          ),
+                          const SizedBox(height: 12.0),
+
+                          // Pilihan Hari Kunjungan / PJP (Opsional)
+                          const Row(
+                            children: [
+                              Text(
+                                'Hari Kunjungan / PJP (Opsional)',
+                                style: TextStyle(
+                                  fontSize: 12.0,
+                                  fontWeight: FontWeight.w700,
+                                  color: WahanaColors.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4.0),
+                          const Text(
+                            'Usulan hari kunjungan rutin untuk outlet ini (dapat disesuaikan PIC saat persetujuan).',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: WahanaColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8.0),
+                          Wrap(
+                            spacing: 6.0,
+                            runSpacing: 6.0,
+                            children: _pjpDays.map((day) {
+                              final selected = _selectedHariPjp == day;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(10.0),
+                                onTap: () {
+                                  setState(() {
+                                    _selectedHariPjp = selected ? null : day;
+                                  });
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11.0,
+                                    vertical: 7.0,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? WahanaColors.maroon
+                                        : WahanaColors.bg,
+                                    borderRadius: BorderRadius.circular(10.0),
+                                    border: Border.all(
+                                      color: selected
+                                          ? WahanaColors.maroon
+                                          : const Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    day,
+                                    style: TextStyle(
+                                      fontSize: 11.0,
+                                      fontWeight: FontWeight.w700,
+                                      color: selected
+                                          ? WahanaColors.white
+                                          : WahanaColors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ],
                       ),
